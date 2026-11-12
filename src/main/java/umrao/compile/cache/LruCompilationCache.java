@@ -37,8 +37,28 @@ public class LruCompilationCache implements CompilationCache {
     private final int capacity;
     private final Map<String, CompilationResult<?>> cacheMap;
 
+    public static final int DEFAULT_CAPACITY = 1000;
+
     public LruCompilationCache() {
-        this(100);
+        this(resolveDefaultCapacity());
+    }
+
+    private static int resolveDefaultCapacity() {
+        String sysProp = System.getProperty("jitforge.compilation.cache.capacity");
+        if (sysProp != null && !sysProp.isBlank()) {
+            try {
+                return Integer.parseInt(sysProp.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        String env = System.getenv("COMPILATION_CACHE_CAPACITY");
+        if (env != null && !env.isBlank()) {
+            try {
+                return Integer.parseInt(env.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return DEFAULT_CAPACITY;
     }
 
     public LruCompilationCache(int capacity) {
@@ -63,37 +83,59 @@ public class LruCompilationCache implements CompilationCache {
         }
     }
 
+    private final java.util.concurrent.locks.ReentrantLock lock = new java.util.concurrent.locks.ReentrantLock();
+
     @Override
     @SuppressWarnings("unchecked")
-    public synchronized <T> Optional<CompilationResult<T>> get(String key, Class<T> expectedType) {
-        CompilationResult<?> result = cacheMap.get(key);
-        if (result != null && result.getCompiledClass() != null && expectedType.isAssignableFrom(result.getCompiledClass())) {
-            // Return cached wrapper with cached flag = true
-            return Optional.of(new CompilationResult<>(
-                    result.isSuccess(),
-                    (Class<? extends T>) result.getCompiledClass(),
-                    result.getDiagnostics(),
-                    0,
-                    true
-            ));
+    public <T> Optional<CompilationResult<T>> get(String key, Class<T> expectedType) {
+        lock.lock();
+        try {
+            CompilationResult<?> result = cacheMap.get(key);
+            if (result != null && result.getCompiledClass() != null && expectedType.isAssignableFrom(result.getCompiledClass())) {
+                // Return cached wrapper with cached flag = true
+                return Optional.of(new CompilationResult<>(
+                        result.isSuccess(),
+                        (Class<? extends T>) result.getCompiledClass(),
+                        result.getDiagnostics(),
+                        0,
+                        true
+                ));
+            }
+            return Optional.empty();
+        } finally {
+            lock.unlock();
         }
-        return Optional.empty();
     }
 
     @Override
-    public synchronized <T> void put(String key, CompilationResult<T> result) {
+    public <T> void put(String key, CompilationResult<T> result) {
         if (result != null && result.isSuccess()) {
-            cacheMap.put(key, result);
+            lock.lock();
+            try {
+                cacheMap.put(key, result);
+            } finally {
+                lock.unlock();
+            }
         }
     }
 
     @Override
-    public synchronized void invalidateAll() {
-        cacheMap.clear();
+    public void invalidateAll() {
+        lock.lock();
+        try {
+            cacheMap.clear();
+        } finally {
+            lock.unlock();
+        }
     }
 
     @Override
-    public synchronized int size() {
-        return cacheMap.size();
+    public int size() {
+        lock.lock();
+        try {
+            return cacheMap.size();
+        } finally {
+            lock.unlock();
+        }
     }
 }

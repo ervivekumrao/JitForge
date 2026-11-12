@@ -64,6 +64,9 @@ public class SecurityPolicy {
                 .blockPattern("System.load")
                 .blockPattern("System.loadLibrary")
                 .blockPattern("Unsafe")
+                .blockPattern("Class.forName")
+                .blockPattern("ClassLoader")
+                .blockPattern("MethodHandles")
                 .maxSourceLength(500_000)
                 .enforceSandbox(true)
                 .build();

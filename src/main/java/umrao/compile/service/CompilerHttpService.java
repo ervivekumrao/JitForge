@@ -22,6 +22,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import umrao.compile.api.DynamicCompiler;
 import umrao.compile.engine.InMemoryCompiler;
+import umrao.compile.security.SandboxedExecutor;
 import umrao.compile.security.SecurityPolicy;
 import umrao.compile.service.config.CompilerServiceConfig;
 import umrao.compile.service.handler.BytecodeHandler;
@@ -63,13 +64,19 @@ public class CompilerHttpService {
     private final TieredBytecodeRegistry registry;
     private final long startTimeMs;
 
+    private final SandboxedExecutor sandboxedExecutor;
     private HttpServer server;
     private ExecutorService executor;
 
     public CompilerHttpService(int port, DynamicCompiler compiler, TieredBytecodeRegistry registry) {
+        this(port, compiler, registry, new SandboxedExecutor());
+    }
+
+    public CompilerHttpService(int port, DynamicCompiler compiler, TieredBytecodeRegistry registry, SandboxedExecutor sandboxedExecutor) {
         this.port = port;
         this.compiler = Objects.requireNonNull(compiler, "compiler must not be null");
         this.registry = Objects.requireNonNull(registry, "registry must not be null");
+        this.sandboxedExecutor = sandboxedExecutor != null ? sandboxedExecutor : new SandboxedExecutor();
         this.startTimeMs = System.currentTimeMillis();
     }
 
@@ -90,21 +97,30 @@ public class CompilerHttpService {
             fileSystemStore = new FileSystemBytecodeStore(Path.of("build/compiler-storage"));
         }
 
-        // 2. Redis Store (Tier 2)
+        // 2. Redis Store (Tier 2) with full connection pooling and customization
         BytecodeStore redisStore;
         if (config.redisHost() != null && !config.redisHost().isBlank()) {
             try {
-                redisStore = new RedisBytecodeStore(
-                        config.redisHost(), config.redisPort(), config.redisPassword(), "runtime:bytecode:"
-                );
-                log.info("Initialized Redis cache at {}:{}", config.redisHost(), config.redisPort());
+                redisStore = RedisBytecodeStore.builder()
+                        .host(config.redisHost())
+                        .port(config.redisPort())
+                        .password(config.redisPassword())
+                        .keyPrefix(config.redisKeyPrefix())
+                        .dbIndex(config.redisDbIndex())
+                        .keyTtlSeconds(config.redisKeyTtlSeconds())
+                        .pool(config.redisPoolMaxTotal(), config.redisPoolMaxIdle(), config.redisPoolMinIdle())
+                        .timeoutMs(config.redisTimeoutMs())
+                        .ssl(config.redisSsl())
+                        .build();
+                log.info("Initialized Redis cache at {}:{} (db: {}, prefix: {})",
+                        config.redisHost(), config.redisPort(), config.redisDbIndex(), config.redisKeyPrefix());
             } catch (Exception e) {
                 log.warn("Failed connecting to Redis at {}:{} - using in-memory fallback",
                         config.redisHost(), config.redisPort(), e);
-                redisStore = RedisBytecodeStore.inMemory();
+                redisStore = RedisBytecodeStore.inMemory(config.redisKeyPrefix());
             }
         } else {
-            redisStore = RedisBytecodeStore.inMemory();
+            redisStore = RedisBytecodeStore.inMemory(config.redisKeyPrefix());
         }
 
         // 3. Database Store (Tier 4)
@@ -128,58 +144,81 @@ public class CompilerHttpService {
                 .withRedisStore(redisStore)
                 .withFileSystemStore(fileSystemStore)
                 .withDatabaseStore(dbStore)
+                .withTierResolutionOrder(config.tierResolutionOrder())
+                .withMaxInMemoryEntries(config.maxInMemoryEntries())
+                .withMemoryAwareEviction(config.memoryAwareEvictionEnabled(),
+                        config.memoryThresholdPercent(), config.memoryEvictionBatchSize())
+                .withCacheCapacity(config.compilationCacheCapacity())
                 .build();
 
-        return new CompilerHttpService(config.port(), dynamicCompiler, dynamicCompiler.getTieredRegistry());
+        SandboxedExecutor sandboxedExecutor = new SandboxedExecutor(java.time.Duration.ofSeconds(config.executionTimeoutSeconds()));
+
+        return new CompilerHttpService(config.port(), dynamicCompiler, dynamicCompiler.getTieredRegistry(), sandboxedExecutor);
     }
+    private final java.util.concurrent.locks.ReentrantLock lifecycleLock = new java.util.concurrent.locks.ReentrantLock();
 
     /**
      * Starts the HTTP server and registers endpoints.
      */
-    public synchronized void start() throws IOException {
-        if (server != null) {
-            return;
+    public void start() throws IOException {
+        lifecycleLock.lock();
+        try {
+            if (server != null) {
+                return;
+            }
+
+            executor = Executors.newVirtualThreadPerTaskExecutor();
+            server = HttpServer.create(new InetSocketAddress(port), 0);
+            server.setExecutor(executor);
+
+            // Register REST API endpoints
+            server.createContext("/api/health", new HealthHandler(startTimeMs));
+            server.createContext("/api/tiers", new TiersStatusHandler(registry));
+            server.createContext("/api/compile", new CompileHandler(compiler));
+            server.createContext("/api/execute", new ExecuteHandler(compiler, registry, sandboxedExecutor));
+            server.createContext("/api/bytecode", new BytecodeHandler(compiler, registry));
+            server.createContext("/api/classes", new BytecodeHandler(compiler, registry));
+
+            server.start();
+            log.info("JitForge HTTP service started on port {}", server.getAddress().getPort());
+        } finally {
+            lifecycleLock.unlock();
         }
-
-        executor = Executors.newVirtualThreadPerTaskExecutor();
-        server = HttpServer.create(new InetSocketAddress(port), 0);
-        server.setExecutor(executor);
-
-        // Register REST API endpoints
-        server.createContext("/api/health", new HealthHandler(startTimeMs));
-        server.createContext("/api/tiers", new TiersStatusHandler(registry));
-        server.createContext("/api/compile", new CompileHandler(compiler));
-        server.createContext("/api/execute", new ExecuteHandler(compiler, registry));
-        server.createContext("/api/bytecode", new BytecodeHandler(compiler, registry));
-        server.createContext("/api/classes", new BytecodeHandler(compiler, registry));
-
-        server.start();
-        log.info("JitForge HTTP service started on port {}", server.getAddress().getPort());
     }
 
     /**
      * Gracefully stops the HTTP server and shuts down executor threads.
      */
-    public synchronized void stop() {
-        if (server != null) {
-            server.stop(1);
-            server = null;
-        }
-        if (executor != null) {
-            executor.shutdown();
-            executor = null;
-        }
-        if (registry != null && registry.getRedisStore() instanceof AutoCloseable closeable) {
-            try {
-                closeable.close();
-            } catch (Exception ignored) {
+    public void stop() {
+        lifecycleLock.lock();
+        try {
+            if (server != null) {
+                server.stop(1);
+                server = null;
             }
+            if (executor != null) {
+                executor.shutdown();
+                executor = null;
+            }
+            if (registry != null && registry.getRedisStore() instanceof AutoCloseable closeable) {
+                try {
+                    closeable.close();
+                } catch (Exception ignored) {
+                }
+            }
+            log.info("JitForge HTTP service stopped.");
+        } finally {
+            lifecycleLock.unlock();
         }
-        log.info("JitForge HTTP service stopped.");
     }
 
-    public synchronized boolean isRunning() {
-        return server != null;
+    public boolean isRunning() {
+        lifecycleLock.lock();
+        try {
+            return server != null;
+        } finally {
+            lifecycleLock.unlock();
+        }
     }
 
     public int getPort() {

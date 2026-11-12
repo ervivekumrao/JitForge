@@ -167,19 +167,23 @@ public class ExecuteHandler implements HttpHandler {
             final Method method = targetMethod;
             final Object[] methodArgs = invocationArgs;
 
+            long execStart = System.currentTimeMillis();
+
             // Execute safely inside SandboxedExecutor with timeout protection
             Object output = sandboxedExecutor.execute(() -> {
                 method.setAccessible(true);
                 return method.invoke(instance, methodArgs);
             });
 
+            long execDuration = System.currentTimeMillis() - execStart;
             String resultStr = output != null ? String.valueOf(output) : "null";
 
             String json = String.format(
-                    "{\"success\":true,\"className\":\"%s\",\"methodName\":\"%s\",\"result\":\"%s\"}",
+                    "{\"success\":true,\"className\":\"%s\",\"methodName\":\"%s\",\"result\":\"%s\",\"executionTimeMs\":%d}",
                     HttpJsonResponder.escapeJson(className),
                     HttpJsonResponder.escapeJson(methodName),
-                    HttpJsonResponder.escapeJson(resultStr)
+                    HttpJsonResponder.escapeJson(resultStr),
+                    execDuration
             );
             HttpJsonResponder.sendJson(exchange, 200, json);
         } catch (InvocationTargetException ite) {

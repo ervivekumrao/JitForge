@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JitForge Brand Identity &amp; Logo Asset Kit</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <style>
+    :root {
+      --bg: #090d16;
+      --card-bg: #111827;
+      --border: #1f293d;
+      --text: #f3f4f6;
+      --muted: #94a3b8;
+      --accent-cyan: #38bdf8;
+      --accent-amber: #f59e0b;
+      --accent-glow: rgba(56, 189, 248, 0.15);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Inter", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 2rem 1.5rem;
+    }
+    .container { max-width: 1200px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 3.5rem; padding-top: 1rem; }
+    .badge {
+      display: inline-block;
+      padding: 0.25rem 0.75rem;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      background: rgba(56, 189, 248, 0.12);
+      color: var(--accent-cyan);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+      margin-bottom: 1rem;
+    }
+    h1 { font-size: 2.75rem; font-weight: 900; letter-spacing: -0.03em; margin-bottom: 0.75rem; }
+    h1 span { background: linear-gradient(135deg, #fcd34d, #f97316); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    header p { color: var(--muted); font-size: 1.15rem; max-width: 680px; margin: 0 auto; }
+
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 2rem; margin-bottom: 3rem; }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 1.75rem;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+    .card:hover {
+      transform: translateY(-4px);
+      border-color: rgba(56, 189, 248, 0.4);
+      box-shadow: 0 12px 30px var(--accent-glow);
+    }
+    .card-preview {
+      border-radius: 12px;
+      padding: 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 240px;
+      margin-bottom: 1.25rem;
+      background-size: cover;
+      background-position: center;
+      overflow: hidden;
+    }
+    .dark-preview { background-color: #030712; border: 1px solid #1e293b; }
+    .light-preview { background-color: #f8fafc; border: 1px solid #e2e8f0; }
+    .card-title { font-size: 1.25rem; font-weight: 700; margin-bottom: 0.5rem; }
+    .card-desc { color: var(--muted); font-size: 0.9rem; margin-bottom: 1.25rem; flex-grow: 1; }
+    .btn-row { display: flex; gap: 0.75rem; }
+    .btn {
+      padding: 0.5rem 1rem;
+      font-size: 0.85rem;
+      font-weight: 600;
+      border-radius: 8px;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      transition: background 0.15s ease;
+    }
+    .btn-primary { background: var(--accent-cyan); color: #030712; }
+    .btn-primary:hover { background: #7dd3fc; }
+    .btn-outline { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .btn-outline:hover { background: #1e293b; }
+
+    .full-width-card {
+      grid-column: 1 / -1;
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 2rem;
+      margin-bottom: 3rem;
+    }
+    .full-preview {
+      border-radius: 12px;
+      overflow: hidden;
+      margin-bottom: 1.5rem;
+      border: 1px solid var(--border);
+    }
+    .full-preview img { width: 100%; height: auto; display: block; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="badge">Official Visual Identity</div>
+      <h1>⚡ Jit<span>Forge</span> Brand Assets</h1>
+      <p>High-performance in-memory Java runtime compilation, JIT execution, and tiered bytecode microservice platform branding kit.</p>
+    </header>
+
+    <!-- Hero Banner Card -->
+    <div class="full-width-card">
+      <div class="card-title">Production Hero Banner Lockup</div>
+      <p class="card-desc">Full brand identity banner optimized for project documentation, social meta cards (OpenGraph), and website hero sections.</p>
+      <div class="full-preview">
+        <img src="./jitforge-hero-render.jpg" alt="JitForge Hero Banner Lockup">
+      </div>
+      <div class="btn-row">
+        <a href="./jitforge-hero-render.jpg" download class="btn btn-primary">Download Hero JPG</a>
+      </div>
+    </div>
+
+    <!-- Assets Grid -->
+    <div class="grid">
+      <!-- Dark Horizontal Logo -->
+      <div class="card">
+        <div class="card-preview dark-preview">
+          <img src="./jitforge-horizontal.svg" alt="JitForge Horizontal Dark" style="max-width: 100%; height: auto;">
+        </div>
+        <div class="card-title">Horizontal Lockup (Dark Mode)</div>
+        <p class="card-desc">Perfect for website navigation bars, README headers, and dark dashboards. Features full logotype and technical badges.</p>
+        <div class="btn-row">
+          <a href="./jitforge-horizontal.svg" download class="btn btn-primary">Download SVG</a>
+          <a href="./jitforge-horizontal.svg" target="_blank" class="btn btn-outline">Raw Vector</a>
+        </div>
+      </div>
+
+      <!-- Light Horizontal Logo -->
+      <div class="card">
+        <div class="card-preview light-preview">
+          <img src="./jitforge-horizontal-light.svg" alt="JitForge Horizontal Light" style="max-width: 100%; height: auto;">
+        </div>
+        <div class="card-title">Horizontal Lockup (Light Mode)</div>
+        <p class="card-desc">Tailored for light documentation themes, whitepapers, PDF exports, and light web interfaces with deep slate contrast.</p>
+        <div class="btn-row">
+          <a href="./jitforge-horizontal-light.svg" download class="btn btn-primary">Download SVG</a>
+          <a href="./jitforge-horizontal-light.svg" target="_blank" class="btn btn-outline">Raw Vector</a>
+        </div>
+      </div>
+
+      <!-- Raw Symbol Vector -->
+      <div class="card">
+        <div class="card-preview dark-preview">
+          <img src="./dist/jitforge-symbol.svg" alt="JitForge Symbol" style="max-width: 140px; height: auto;">
+        </div>
+        <div class="card-title">Pure Vector Symbol (SVG)</div>
+        <p class="card-desc">Isolated brand mark without canvas container. Clean vector silhouette of the anvil behind the central high-voltage JIT lightning bolt.</p>
+        <div class="btn-row">
+          <a href="./dist/jitforge-symbol.svg" download class="btn btn-primary">Download SVG</a>
+          <a href="./dist/jitforge-symbol.svg" target="_blank" class="btn btn-outline">Raw Vector</a>
+        </div>
+      </div>
+
+      <!-- Dark Horizontal Logo Render -->
+      <div class="card">
+        <div class="card-preview dark-preview" style="padding: 0;">
+          <img src="./jitforge-banner-render.jpg" alt="JitForge Dark Banner Render" style="width: 100%; height: 100%; object-fit: cover;">
+        </div>
+        <div class="card-title">Dark Mode Horizontal Lockup (Render)</div>
+        <p class="card-desc">High-resolution render featuring the solid cyber anvil mark with molten neon rim lighting and code editor backdrop.</p>
+        <div class="btn-row">
+          <a href="./jitforge-banner-render.jpg" download class="btn btn-primary">Download JPG</a>
+          <a href="./jitforge-horizontal.svg" target="_blank" class="btn btn-outline">Vector SVG</a>
+        </div>
+      </div>
+
+      <!-- Light Horizontal Logo Render -->
+      <div class="card">
+        <div class="card-preview light-preview" style="padding: 0;">
+          <img src="./jitforge-light-render.jpg" alt="JitForge Light Banner Render" style="width: 100%; height: 100%; object-fit: cover;">
+        </div>
+        <div class="card-title">Light Mode Horizontal Lockup (Render)</div>
+        <p class="card-desc">Crisp white and light slate lockup tailored for light themes, PDF documentation, and whitepapers.</p>
+        <div class="btn-row">
+          <a href="./jitforge-light-render.jpg" download class="btn btn-primary">Download JPG</a>
+          <a href="./jitforge-horizontal-light.svg" target="_blank" class="btn btn-outline">Vector SVG</a>
+        </div>
+      </div>
+
+      <!-- Squircle App Icon Tile -->
+      <div class="card">
+        <div class="card-preview dark-preview">
+          <img src="./jitforge-tile-render.jpg" alt="JitForge App Tile Render" style="max-width: 180px; height: auto; border-radius: 28px; box-shadow: 0 10px 25px rgba(0,0,0,0.5);">
+        </div>
+        <div class="card-title">Squircle App Icon Tile</div>
+        <p class="card-desc">Solid cyber anvil centered on an OCI/macOS containerized squircle tile with bytecode sparks.</p>
+        <div class="btn-row">
+          <a href="./jitforge-tile-render.jpg" download class="btn btn-primary">Download JPG</a>
+        </div>
+      </div>
+
+      <!-- 3D Render Mark -->
+      <div class="card">
+        <div class="card-preview dark-preview">
+          <img src="./jitforge-icon-render.jpg" alt="JitForge 3D Icon" style="max-width: 180px; height: auto; border-radius: 16px;">
+        </div>
+        <div class="card-title">Hi-Res Cyber-Forge Master Render</div>
+        <p class="card-desc">The flagship solid anvil render with glowing JIT bolt and molten/cyan aura for avatars and marketing.</p>
+        <div class="btn-row">
+          <a href="./jitforge-icon-render.jpg" download class="btn btn-primary">Download JPG</a>
+        </div>
+      </div>
+
+      <!-- Square App Icon Vector -->
+      <div class="card">
+        <div class="card-preview dark-preview">
+          <img src="./jitforge-mark.svg" alt="JitForge App Icon" style="max-width: 160px; height: auto;">
+        </div>
+        <div class="card-title">Master Mark (Solid Anvil SVG)</div>
+        <p class="card-desc">Fully scalable solid vector mark matching the master render geometry with integrated lightning bolt.</p>
+        <div class="btn-row">
+          <a href="./jitforge-mark.svg" download class="btn btn-primary">Download SVG</a>
+          <a href="./jitforge-mark.svg" target="_blank" class="btn btn-outline">Raw Vector</a>
+        </div>
+      </div>
+
+      <!-- Favicon -->
+      <div class="card">
+        <div class="card-preview dark-preview">
+          <img src="./favicon.svg" alt="JitForge Favicon" style="width: 64px; height: 64px;">
+        </div>
+        <div class="card-title">Browser Favicon</div>
+        <p class="card-desc">Solid silhouette glyph tuned for 16px, 32px, and 48px browser tabs and IDE extensions.</p>
+        <div class="btn-row">
+          <a href="./favicon.svg" download class="btn btn-primary">Download Favicon</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Production Kit Tools & Documents -->
+    <div class="full-width-card" style="margin-top: 1rem;">
+      <div class="card-title">Identity System &amp; Design Tools</div>
+      <p class="card-desc">Comprehensive client presentation slides, automated SVG test sheets, brand guidelines, and monochrome production exports.</p>
+      <div class="btn-row" style="flex-wrap: wrap; gap: 1rem; margin-top: 1rem;">
+        <a href="./presentation.html" target="_blank" class="btn btn-primary">Open Presentation Board (5 Slides &amp; Mockups) &rarr;</a>
+        <a href="./test-sheet.html" target="_blank" class="btn btn-outline">Open SVG Test Sheet &rarr;</a>
+        <a href="./BRAND-GUIDELINES.md" target="_blank" class="btn btn-outline">Read Brand Guidelines &rarr;</a>
+        <a href="./dist/jitforge-symbol-black.svg" target="_blank" class="btn btn-outline">Symbol (Black)</a>
+        <a href="./dist/jitforge-symbol-white.svg" target="_blank" class="btn btn-outline">Symbol (White)</a>
+        <a href="./dist/jitforge-symbol-mono-38bdf8.svg" target="_blank" class="btn btn-outline">Symbol (Cyan)</a>
+        <a href="./dist/jitforge-symbol-mono-f59e0b.svg" target="_blank" class="btn btn-outline">Symbol (Amber)</a>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

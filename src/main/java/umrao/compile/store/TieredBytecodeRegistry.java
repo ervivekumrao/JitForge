@@ -47,26 +47,129 @@ import java.util.jar.JarFile;
 public class TieredBytecodeRegistry {
 
     private static final Logger log = LoggerFactory.getLogger(TieredBytecodeRegistry.class);
-    private static final int MAX_IN_MEMORY_ENTRIES = 5000;
+    public static final int DEFAULT_MAX_IN_MEMORY_ENTRIES = 10_000;
+    public static final boolean DEFAULT_MEMORY_AWARE_EVICTION_ENABLED = true;
+    public static final double DEFAULT_MEMORY_THRESHOLD_PERCENT = 85.0;
+    public static final int DEFAULT_MEMORY_EVICTION_BATCH_SIZE = 50;
 
     private final Map<String, byte[]> inMemoryRepository = new ConcurrentHashMap<>();
     private volatile ClassLoader classLoader;
     private final BytecodeStore redisStore;
     private final BytecodeStore fileSystemStore;
     private final BytecodeStore databaseStore;
+    private volatile TierResolutionOrder tierResolutionOrder;
+    private final int maxInMemoryEntries;
+    private final boolean memoryAwareEvictionEnabled;
+    private final double memoryThresholdPercent;
+    private final int memoryEvictionBatchSize;
 
     public TieredBytecodeRegistry(ClassLoader classLoader,
                                   BytecodeStore redisStore,
                                   BytecodeStore fileSystemStore,
                                   BytecodeStore databaseStore) {
+        this(classLoader, redisStore, fileSystemStore, databaseStore, TierResolutionOrder.REDIS_FIRST);
+    }
+
+    public TieredBytecodeRegistry(ClassLoader classLoader,
+                                  BytecodeStore redisStore,
+                                  BytecodeStore fileSystemStore,
+                                  BytecodeStore databaseStore,
+                                  TierResolutionOrder tierResolutionOrder) {
+        this(classLoader, redisStore, fileSystemStore, databaseStore, tierResolutionOrder,
+                DEFAULT_MAX_IN_MEMORY_ENTRIES, DEFAULT_MEMORY_AWARE_EVICTION_ENABLED,
+                DEFAULT_MEMORY_THRESHOLD_PERCENT, DEFAULT_MEMORY_EVICTION_BATCH_SIZE);
+    }
+
+    public TieredBytecodeRegistry(ClassLoader classLoader,
+                                  BytecodeStore redisStore,
+                                  BytecodeStore fileSystemStore,
+                                  BytecodeStore databaseStore,
+                                  TierResolutionOrder tierResolutionOrder,
+                                  int maxInMemoryEntries,
+                                  boolean memoryAwareEvictionEnabled,
+                                  double memoryThresholdPercent,
+                                  int memoryEvictionBatchSize) {
         this.classLoader = classLoader != null ? classLoader : ClassLoader.getSystemClassLoader();
         this.redisStore = redisStore;
         this.fileSystemStore = fileSystemStore;
         this.databaseStore = databaseStore;
+        this.tierResolutionOrder = tierResolutionOrder != null ? tierResolutionOrder : TierResolutionOrder.REDIS_FIRST;
+        this.maxInMemoryEntries = maxInMemoryEntries > 0 ? maxInMemoryEntries : DEFAULT_MAX_IN_MEMORY_ENTRIES;
+        this.memoryAwareEvictionEnabled = memoryAwareEvictionEnabled;
+        this.memoryThresholdPercent = (memoryThresholdPercent > 0.0 && memoryThresholdPercent <= 100.0)
+                ? memoryThresholdPercent
+                : DEFAULT_MEMORY_THRESHOLD_PERCENT;
+        this.memoryEvictionBatchSize = memoryEvictionBatchSize > 0 ? memoryEvictionBatchSize : DEFAULT_MEMORY_EVICTION_BATCH_SIZE;
+    }
+
+    public TierResolutionOrder getTierResolutionOrder() {
+        return tierResolutionOrder;
+    }
+
+    public void setTierResolutionOrder(TierResolutionOrder tierResolutionOrder) {
+        this.tierResolutionOrder = tierResolutionOrder != null ? tierResolutionOrder : TierResolutionOrder.REDIS_FIRST;
+    }
+
+    public int getMaxInMemoryEntries() {
+        return maxInMemoryEntries;
+    }
+
+    public boolean isMemoryAwareEvictionEnabled() {
+        return memoryAwareEvictionEnabled;
+    }
+
+    public double getMemoryThresholdPercent() {
+        return memoryThresholdPercent;
+    }
+
+    public int getMemoryEvictionBatchSize() {
+        return memoryEvictionBatchSize;
     }
 
     public static Builder builder() {
         return new Builder();
+    }
+
+    private void checkAndEvictMemoryPressure() {
+        if (!memoryAwareEvictionEnabled) {
+            return;
+        }
+        try {
+            Runtime runtime = Runtime.getRuntime();
+            long maxMemory = runtime.maxMemory();
+            long totalMemory = runtime.totalMemory();
+            long freeMemory = runtime.freeMemory();
+            long usedMemory = totalMemory - freeMemory;
+            double usedPercent = ((double) usedMemory / (double) maxMemory) * 100.0;
+
+            if (usedPercent >= memoryThresholdPercent) {
+                log.warn("Heap memory pressure detected: used {:.1f}% >= threshold {:.1f}%. Triggering proactive L1 bytecode eviction of {} entries.",
+                        usedPercent, memoryThresholdPercent, memoryEvictionBatchSize);
+                int evicted = 0;
+                var it = inMemoryRepository.keySet().iterator();
+                while (it.hasNext() && evicted < memoryEvictionBatchSize) {
+                    it.next();
+                    it.remove();
+                    evicted++;
+                }
+            }
+        } catch (Exception e) {
+            log.debug("Memory check encountered error: {}", e.getMessage());
+        }
+    }
+
+    private void putIntoInMemoryRepository(String className, byte[] bytecode) {
+        if (className == null || bytecode == null) {
+            return;
+        }
+        checkAndEvictMemoryPressure();
+        if (inMemoryRepository.size() >= maxInMemoryEntries && !inMemoryRepository.containsKey(className)) {
+            var it = inMemoryRepository.keySet().iterator();
+            if (it.hasNext()) {
+                inMemoryRepository.remove(it.next());
+            }
+        }
+        inMemoryRepository.put(className, bytecode);
     }
 
     /**
@@ -77,14 +180,8 @@ public class TieredBytecodeRegistry {
             return;
         }
 
-        // 1. Always retain in RAM repository with size boundary protection
-        if (inMemoryRepository.size() >= MAX_IN_MEMORY_ENTRIES && !inMemoryRepository.containsKey(className)) {
-            var it = inMemoryRepository.keySet().iterator();
-            if (it.hasNext()) {
-                inMemoryRepository.remove(it.next());
-            }
-        }
-        inMemoryRepository.put(className, bytecode);
+        // 1. Always retain in RAM repository with size boundary protection & memory-aware eviction
+        putIntoInMemoryRepository(className, bytecode);
 
         // 2. Persist to Redis (fast distributed in-memory cache)
         if (redisStore != null) {
@@ -133,7 +230,7 @@ public class TieredBytecodeRegistry {
         if (classLoader instanceof MemoryClassLoader memLoader) {
             byte[] memBytes = memLoader.getBytecode(className);
             if (memBytes != null) {
-                inMemoryRepository.put(className, memBytes);
+                putIntoInMemoryRepository(className, memBytes);
                 return Optional.of(memBytes);
             }
         }
@@ -143,49 +240,88 @@ public class TieredBytecodeRegistry {
             try (InputStream is = classLoader.getResourceAsStream(resourcePath)) {
                 if (is != null) {
                     byte[] clBytes = is.readAllBytes();
-                    inMemoryRepository.put(className, clBytes);
+                    putIntoInMemoryRepository(className, clBytes);
                     return Optional.of(clBytes);
                 }
             } catch (IOException ignored) {
             }
         }
 
-        // Tier 2: Check Redis (In-Memory Cache)
+        if (tierResolutionOrder == TierResolutionOrder.FILESYSTEM_FIRST) {
+            // Check Filesystem first (Local NVMe/SSD Priority)
+            Optional<byte[]> fsResult = resolveFromFilesystem(className);
+            if (fsResult.isPresent()) {
+                return fsResult;
+            }
+            // Fallback to Redis
+            Optional<byte[]> redisResult = resolveFromRedis(className);
+            if (redisResult.isPresent()) {
+                return redisResult;
+            }
+        } else {
+            // Default: Check Redis first (Cloud Cluster Cache Priority)
+            Optional<byte[]> redisResult = resolveFromRedis(className);
+            if (redisResult.isPresent()) {
+                return redisResult;
+            }
+            // Fallback to Filesystem
+            Optional<byte[]> fsResult = resolveFromFilesystem(className);
+            if (fsResult.isPresent()) {
+                return fsResult;
+            }
+        }
+
+        // Final Tier: Check External Database
+        return resolveFromDatabase(className);
+    }
+
+    private Optional<byte[]> resolveFromRedis(String className) {
         if (redisStore != null) {
             Optional<byte[]> redisResult = redisStore.load(className);
             if (redisResult.isPresent()) {
                 byte[] bytes = redisResult.get();
-                inMemoryRepository.put(className, bytes);
-                log.debug("Resolved {} from Tier 2 [Redis]", className);
+                putIntoInMemoryRepository(className, bytes);
+                // Warm Tier 3 (Filesystem) if local-first order
+                if (tierResolutionOrder == TierResolutionOrder.FILESYSTEM_FIRST && fileSystemStore != null) {
+                    try {
+                        fileSystemStore.save(className, bytes);
+                    } catch (Exception ignored) {
+                    }
+                }
+                log.debug("Resolved {} from Tier [Redis]", className);
                 return Optional.of(bytes);
             }
         }
+        return Optional.empty();
+    }
 
-        // Tier 3: Check Filesystem (Compiler Pod Local Storage)
+    private Optional<byte[]> resolveFromFilesystem(String className) {
         if (fileSystemStore != null) {
             Optional<byte[]> fsResult = fileSystemStore.load(className);
             if (fsResult.isPresent()) {
                 byte[] bytes = fsResult.get();
-                inMemoryRepository.put(className, bytes);
-                // Warm Tier 2 (Redis)
+                putIntoInMemoryRepository(className, bytes);
+                // Warm Redis
                 if (redisStore != null) {
                     try {
                         redisStore.save(className, bytes);
                     } catch (Exception ignored) {
                     }
                 }
-                log.debug("Resolved {} from Tier 3 [Filesystem], warmed Redis", className);
+                log.debug("Resolved {} from Tier [Filesystem], warmed Redis", className);
                 return Optional.of(bytes);
             }
         }
+        return Optional.empty();
+    }
 
-        // Tier 4: Check External Database
+    private Optional<byte[]> resolveFromDatabase(String className) {
         if (databaseStore != null) {
             Optional<byte[]> dbResult = databaseStore.load(className);
             if (dbResult.isPresent()) {
                 byte[] bytes = dbResult.get();
-                inMemoryRepository.put(className, bytes);
-                // Warm Tier 2 (Redis) & Tier 3 (Filesystem)
+                putIntoInMemoryRepository(className, bytes);
+                // Warm Redis & Filesystem
                 if (redisStore != null) {
                     try {
                         redisStore.save(className, bytes);
@@ -198,11 +334,10 @@ public class TieredBytecodeRegistry {
                     } catch (Exception ignored) {
                     }
                 }
-                log.debug("Resolved {} from Tier 4 [Database], warmed Redis and Filesystem", className);
+                log.debug("Resolved {} from Tier [Database], warmed Redis and Filesystem", className);
                 return Optional.of(bytes);
             }
         }
-
         return Optional.empty();
     }
 
@@ -373,6 +508,11 @@ public class TieredBytecodeRegistry {
         private BytecodeStore redisStore;
         private BytecodeStore fileSystemStore;
         private BytecodeStore databaseStore;
+        private TierResolutionOrder tierResolutionOrder = TierResolutionOrder.REDIS_FIRST;
+        private int maxInMemoryEntries = DEFAULT_MAX_IN_MEMORY_ENTRIES;
+        private boolean memoryAwareEvictionEnabled = DEFAULT_MEMORY_AWARE_EVICTION_ENABLED;
+        private double memoryThresholdPercent = DEFAULT_MEMORY_THRESHOLD_PERCENT;
+        private int memoryEvictionBatchSize = DEFAULT_MEMORY_EVICTION_BATCH_SIZE;
 
         @SuppressWarnings("unused")
         public Builder withClassLoader(ClassLoader classLoader) {
@@ -395,8 +535,44 @@ public class TieredBytecodeRegistry {
             return this;
         }
 
+        public Builder withTierResolutionOrder(TierResolutionOrder tierResolutionOrder) {
+            this.tierResolutionOrder = tierResolutionOrder;
+            return this;
+        }
+
+        public Builder withMaxInMemoryEntries(int maxInMemoryEntries) {
+            this.maxInMemoryEntries = maxInMemoryEntries;
+            return this;
+        }
+
+        public Builder withMemoryAwareEviction(boolean enabled, double thresholdPercent, int batchSize) {
+            this.memoryAwareEvictionEnabled = enabled;
+            this.memoryThresholdPercent = thresholdPercent;
+            this.memoryEvictionBatchSize = batchSize;
+            return this;
+        }
+
+        public Builder withMemoryAwareEvictionEnabled(boolean enabled) {
+            this.memoryAwareEvictionEnabled = enabled;
+            return this;
+        }
+
+        public Builder withMemoryThresholdPercent(double thresholdPercent) {
+            this.memoryThresholdPercent = thresholdPercent;
+            return this;
+        }
+
+        public Builder withMemoryEvictionBatchSize(int batchSize) {
+            this.memoryEvictionBatchSize = batchSize;
+            return this;
+        }
+
         public TieredBytecodeRegistry build() {
-            return new TieredBytecodeRegistry(classLoader, redisStore, fileSystemStore, databaseStore);
+            return new TieredBytecodeRegistry(
+                    classLoader, redisStore, fileSystemStore, databaseStore,
+                    tierResolutionOrder, maxInMemoryEntries, memoryAwareEvictionEnabled,
+                    memoryThresholdPercent, memoryEvictionBatchSize
+            );
         }
     }
 }

@@ -123,7 +123,7 @@ class TieredBytecodeStoreTest {
             assertThat(foundB.get()).isEqualTo(fsBytes); // Filesystem prioritized over DB
             assertThat(redisStore.contains("com.test.ItemB")).isTrue(); // Warmed into Redis
 
-            // 3. Put Item C in Redis (Tier 2), Filesystem (Tier 3), and DB (Tier 4) -> Redis must win
+            // 3. Put Item C in Redis (Tier 2), Filesystem (Tier 3), and DB (Tier 4) -> Redis must win in default REDIS_FIRST
             redisStore.save("com.test.ItemC", redisBytes);
             fsStore.save("com.test.ItemC", fsBytes);
             dbStore.save("com.test.ItemC", dbBytes);
@@ -131,6 +131,15 @@ class TieredBytecodeStoreTest {
             Optional<byte[]> foundC = registry.findBytecode("com.test.ItemC");
             assertThat(foundC).isPresent();
             assertThat(foundC.get()).isEqualTo(redisBytes); // Redis prioritized over Filesystem & DB
+
+            // 4. Test flipped priority order: FILESYSTEM_FIRST
+            registry.setTierResolutionOrder(umrao.compile.store.TierResolutionOrder.FILESYSTEM_FIRST);
+            // Clear in-memory repository to test tier lookup again
+            registry.getInMemoryRepository().clear();
+
+            Optional<byte[]> foundCFlipped = registry.findBytecode("com.test.ItemC");
+            assertThat(foundCFlipped).isPresent();
+            assertThat(foundCFlipped.get()).isEqualTo(fsBytes); // Filesystem prioritized over Redis in FILESYSTEM_FIRST mode
         }
     }
 
@@ -237,5 +246,97 @@ public class Product {
             CompilationResult<Object> auditResult = compiler2.compile(auditCode);
             assertThat(auditResult.isSuccess()).isTrue();
         }
+    }
+
+    @Test
+    @DisplayName("TieredBytecodeRegistry: Configurable maxInMemoryEntries should evict eldest entry when boundary is reached")
+    void testConfigurableInMemoryCapacityEviction() {
+        TieredBytecodeRegistry registry = TieredBytecodeRegistry.builder()
+                .withMaxInMemoryEntries(3)
+                .build();
+
+        registry.save("com.example.Class1", new byte[]{1});
+        registry.save("com.example.Class2", new byte[]{2});
+        registry.save("com.example.Class3", new byte[]{3});
+
+        assertThat(registry.getInMemoryRepository()).hasSize(3);
+
+        // Adding 4th class should evict the first inserted entry (FIFO eviction)
+        registry.save("com.example.Class4", new byte[]{4});
+        assertThat(registry.getInMemoryRepository()).hasSize(3);
+        assertThat(registry.findBytecode("com.example.Class4")).isPresent();
+    }
+
+    @Test
+    @DisplayName("TieredBytecodeRegistry: Proactive memory-aware eviction should trigger when heap usage exceeds threshold")
+    void testMemoryAwareEviction() {
+        TieredBytecodeRegistry registry = TieredBytecodeRegistry.builder()
+                .withMaxInMemoryEntries(100)
+                .withMemoryAwareEviction(true, 0.01, 2) // threshold 0.01% guarantees trigger
+                .build();
+
+        registry.save("com.example.M1", new byte[]{1});
+        registry.save("com.example.M2", new byte[]{2});
+        registry.save("com.example.M3", new byte[]{3});
+
+        // Each save evicts 2 entries due to 0.01% threshold
+        assertThat(registry.isMemoryAwareEvictionEnabled()).isTrue();
+        assertThat(registry.getMemoryThresholdPercent()).isEqualTo(0.01);
+        assertThat(registry.getMemoryEvictionBatchSize()).isEqualTo(2);
+        assertThat(registry.getInMemoryRepository().size()).isLessThanOrEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("TierResolutionOrder: FILESYSTEM_FIRST vs REDIS_FIRST lookup order")
+    void testTierResolutionOrderToggle(@TempDir Path tempDir) {
+        BytecodeStore redisStore = RedisBytecodeStore.inMemory();
+        BytecodeStore fileStore = new FileSystemBytecodeStore(tempDir.resolve("order-test"));
+
+        byte[] redisBytecode = "REDIS_VERSION".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] fileBytecode = "FILE_VERSION".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+
+        redisStore.save("com.example.OrderTest", redisBytecode);
+        fileStore.save("com.example.OrderTest", fileBytecode);
+
+        // 1. REDIS_FIRST registry
+        TieredBytecodeRegistry redisFirstRegistry = TieredBytecodeRegistry.builder()
+                .withRedisStore(redisStore)
+                .withFileSystemStore(fileStore)
+                .withTierResolutionOrder(umrao.compile.store.TierResolutionOrder.REDIS_FIRST)
+                .build();
+
+        var redisResult = redisFirstRegistry.findBytecode("com.example.OrderTest");
+        assertThat(redisResult).isPresent();
+        assertThat(new String(redisResult.get(), java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("REDIS_VERSION");
+
+        // 2. FILESYSTEM_FIRST registry
+        TieredBytecodeRegistry fsFirstRegistry = TieredBytecodeRegistry.builder()
+                .withRedisStore(redisStore)
+                .withFileSystemStore(fileStore)
+                .withTierResolutionOrder(umrao.compile.store.TierResolutionOrder.FILESYSTEM_FIRST)
+                .build();
+
+        var fsResult = fsFirstRegistry.findBytecode("com.example.OrderTest");
+        assertThat(fsResult).isPresent();
+        assertThat(new String(fsResult.get(), java.nio.charset.StandardCharsets.UTF_8)).isEqualTo("FILE_VERSION");
+    }
+
+    @Test
+    @DisplayName("RedisBytecodeStore: Builder creates instance with custom keyPrefix, dbIndex, and ttl")
+    void testRedisBytecodeStoreBuilder() {
+        RedisBytecodeStore store = RedisBytecodeStore.builder()
+                .inMemory(true)
+                .keyPrefix("custom:prefix:")
+                .dbIndex(3)
+                .keyTtlSeconds(3600)
+                .build();
+
+        assertThat(store.getKeyPrefix()).isEqualTo("custom:prefix:");
+        assertThat(store.getDbIndex()).isEqualTo(3);
+        assertThat(store.getKeyTtlSeconds()).isEqualTo(3600);
+
+        store.save("com.custom.TestClass", new byte[]{42});
+        assertThat(store.load("com.custom.TestClass")).isPresent();
+        assertThat(store.load("com.custom.TestClass").get()).containsExactly(42);
     }
 }

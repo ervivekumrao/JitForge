@@ -31,6 +31,7 @@ import umrao.compile.store.BytecodeStore;
 import umrao.compile.store.DatabaseBytecodeStore;
 import umrao.compile.store.FileSystemBytecodeStore;
 import umrao.compile.store.RedisBytecodeStore;
+import umrao.compile.store.TierResolutionOrder;
 import umrao.compile.store.TieredBytecodeRegistry;
 
 import javax.sql.DataSource;
@@ -77,6 +78,8 @@ public class InMemoryCompiler implements DynamicCompiler {
     private final List<Path> compilationPaths = new CopyOnWriteArrayList<>();
     private volatile TieredBytecodeRegistry tieredRegistry;
     private volatile MemoryClassLoader sharedClassLoader;
+    private final java.util.concurrent.locks.ReentrantLock classLoaderLock = new java.util.concurrent.locks.ReentrantLock();
+    private final java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.CompletableFuture<CompilationResult<?>>> inFlightCompilations = new java.util.concurrent.ConcurrentHashMap<>();
 
     public InMemoryCompiler() {
         this(SecurityPolicy.permissive(), null, null, Collections.emptyList(), null);
@@ -196,7 +199,8 @@ public class InMemoryCompiler implements DynamicCompiler {
 
             // 7. Load into shared or isolated MemoryClassLoader
             MemoryClassLoader classLoader;
-            synchronized (this) {
+            classLoaderLock.lock();
+            try {
                 if (sharedClassLoader.isClassLoaded(fullClassName)) {
                     // Class redefinition: use isolated child loader to prevent duplicate class definition linkage error
                     classLoader = new MemoryClassLoader(sharedClassLoader, newlyGenerated, this.compilationPaths, this.tieredRegistry);
@@ -204,6 +208,8 @@ public class InMemoryCompiler implements DynamicCompiler {
                     sharedClassLoader.addAllBytecodes(newlyGenerated);
                     classLoader = sharedClassLoader;
                 }
+            } finally {
+                classLoaderLock.unlock();
             }
 
             try {
@@ -286,9 +292,12 @@ public class InMemoryCompiler implements DynamicCompiler {
             }
 
             MemoryClassLoader classLoader;
-            synchronized (this) {
+            classLoaderLock.lock();
+            try {
                 sharedClassLoader.addAllBytecodes(newlyGenerated);
                 classLoader = sharedClassLoader;
+            } finally {
+                classLoaderLock.unlock();
             }
 
             Map<String, CompilationResult<Object>> results = new LinkedHashMap<>();
@@ -312,8 +321,11 @@ public class InMemoryCompiler implements DynamicCompiler {
     public void addClasspath(Path path) {
         if (path != null) {
             this.compilationPaths.add(path);
-            synchronized (this) {
+            classLoaderLock.lock();
+            try {
                 this.sharedClassLoader.addCompilationPath(path);
+            } finally {
+                classLoaderLock.unlock();
             }
         }
     }
@@ -332,13 +344,16 @@ public class InMemoryCompiler implements DynamicCompiler {
     public void setClassLoader(ClassLoader classLoader) {
         this.parentClassLoader = classLoader != null ? classLoader : ClassLoader.getSystemClassLoader();
         this.tieredRegistry.setClassLoader(this.parentClassLoader);
-        synchronized (this) {
+        classLoaderLock.lock();
+        try {
             this.sharedClassLoader = new MemoryClassLoader(
                     this.parentClassLoader,
                     this.tieredRegistry.getInMemoryRepository(),
                     this.compilationPaths,
                     this.tieredRegistry
             );
+        } finally {
+            classLoaderLock.unlock();
         }
     }
 
@@ -357,13 +372,16 @@ public class InMemoryCompiler implements DynamicCompiler {
         this.tieredRegistry = tieredRegistry != null
                 ? tieredRegistry
                 : new TieredBytecodeRegistry(this.parentClassLoader, null, null, null);
-        synchronized (this) {
+        classLoaderLock.lock();
+        try {
             this.sharedClassLoader = new MemoryClassLoader(
                     this.parentClassLoader,
                     this.tieredRegistry.getInMemoryRepository(),
                     this.compilationPaths,
                     this.tieredRegistry
             );
+        } finally {
+            classLoaderLock.unlock();
         }
     }
 
@@ -371,8 +389,11 @@ public class InMemoryCompiler implements DynamicCompiler {
     public void registerCompiledClass(String className, byte[] bytecode) {
         if (className != null && bytecode != null) {
             tieredRegistry.save(className, bytecode);
-            synchronized (this) {
+            classLoaderLock.lock();
+            try {
                 sharedClassLoader.addBytecode(className, bytecode);
+            } finally {
+                classLoaderLock.unlock();
             }
         }
     }
@@ -391,8 +412,11 @@ public class InMemoryCompiler implements DynamicCompiler {
     public void clearCache() {
         cache.invalidateAll();
         tieredRegistry.clearAllTiers();
-        synchronized (this) {
+        classLoaderLock.lock();
+        try {
             this.sharedClassLoader = new MemoryClassLoader(this.parentClassLoader, null, this.compilationPaths, this.tieredRegistry);
+        } finally {
+            classLoaderLock.unlock();
         }
     }
 
@@ -403,8 +427,11 @@ public class InMemoryCompiler implements DynamicCompiler {
 
     public void clearCompiledClasses() {
         tieredRegistry.clearAllTiers();
-        synchronized (this) {
+        classLoaderLock.lock();
+        try {
             this.sharedClassLoader = new MemoryClassLoader(this.parentClassLoader, null, this.compilationPaths, this.tieredRegistry);
+        } finally {
+            classLoaderLock.unlock();
         }
     }
 
@@ -540,6 +567,35 @@ public class InMemoryCompiler implements DynamicCompiler {
             return this;
         }
 
+        private TierResolutionOrder tierResolutionOrder = TierResolutionOrder.REDIS_FIRST;
+
+        public Builder withTierResolutionOrder(TierResolutionOrder tierResolutionOrder) {
+            this.tierResolutionOrder = tierResolutionOrder;
+            return this;
+        }
+
+        private int maxInMemoryEntries = TieredBytecodeRegistry.DEFAULT_MAX_IN_MEMORY_ENTRIES;
+        private boolean memoryAwareEvictionEnabled = TieredBytecodeRegistry.DEFAULT_MEMORY_AWARE_EVICTION_ENABLED;
+        private double memoryThresholdPercent = TieredBytecodeRegistry.DEFAULT_MEMORY_THRESHOLD_PERCENT;
+        private int memoryEvictionBatchSize = TieredBytecodeRegistry.DEFAULT_MEMORY_EVICTION_BATCH_SIZE;
+
+        public Builder withMaxInMemoryEntries(int maxInMemoryEntries) {
+            this.maxInMemoryEntries = maxInMemoryEntries;
+            return this;
+        }
+
+        public Builder withMemoryAwareEviction(boolean enabled, double thresholdPercent, int batchSize) {
+            this.memoryAwareEvictionEnabled = enabled;
+            this.memoryThresholdPercent = thresholdPercent;
+            this.memoryEvictionBatchSize = batchSize;
+            return this;
+        }
+
+        public Builder withCacheCapacity(int capacity) {
+            this.cache = new umrao.compile.cache.LruCompilationCache(capacity);
+            return this;
+        }
+
         public Builder withTieredRegistry(TieredBytecodeRegistry tieredRegistry) {
             this.tieredRegistry = tieredRegistry;
             return this;
@@ -548,7 +604,11 @@ public class InMemoryCompiler implements DynamicCompiler {
         public InMemoryCompiler build() {
             TieredBytecodeRegistry registry = this.tieredRegistry != null
                     ? this.tieredRegistry
-                    : new TieredBytecodeRegistry(this.classLoader, this.redisStore, this.fileSystemStore, this.databaseStore);
+                    : new TieredBytecodeRegistry(
+                            this.classLoader, this.redisStore, this.fileSystemStore, this.databaseStore,
+                            this.tierResolutionOrder, this.maxInMemoryEntries, this.memoryAwareEvictionEnabled,
+                            this.memoryThresholdPercent, this.memoryEvictionBatchSize
+                    );
 
             return new InMemoryCompiler(securityPolicy, cache, classLoader, compilationPaths, registry);
         }

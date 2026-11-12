@@ -53,15 +53,17 @@ public class CodeSecurityValidator {
             throw new SecurityViolationException("EMPTY_SOURCE", "Source code cannot be null or empty.");
         }
 
-        if (sourceCode.length() > policy.getMaxSourceLengthBytes()) {
-            log.warn("Security violation: source code size {} exceeds limit {}", sourceCode.length(), policy.getMaxSourceLengthBytes());
+        String normalizedCode = decodeUnicodeEscapes(sourceCode);
+
+        if (normalizedCode.length() > policy.getMaxSourceLengthBytes()) {
+            log.warn("Security violation: source code size {} exceeds limit {}", normalizedCode.length(), policy.getMaxSourceLengthBytes());
             throw new SecurityViolationException("PAYLOAD_SIZE_LIMIT",
                     String.format("Source code size (%d chars) exceeds maximum permitted limit (%d).",
-                            sourceCode.length(), policy.getMaxSourceLengthBytes()));
+                            normalizedCode.length(), policy.getMaxSourceLengthBytes()));
         }
 
         // 1. Check blocked imports
-        Matcher matcher = IMPORT_PATTERN.matcher(sourceCode);
+        Matcher matcher = IMPORT_PATTERN.matcher(normalizedCode);
         while (matcher.find()) {
             String importedPackage = matcher.group(1).trim();
             for (String blocked : policy.getBlockedImports()) {
@@ -74,7 +76,7 @@ public class CodeSecurityValidator {
         }
 
         // 2. Strip comments and literals to prevent obfuscation and avoid false positives in strings
-        String strippedCode = JavaSourceParser.stripCommentsAndLiterals(sourceCode);
+        String strippedCode = JavaSourceParser.stripCommentsAndLiterals(normalizedCode);
 
         // 3. Prevent Fully Qualified Class Name (FQCN) bypasses in method bodies (e.g. new java.net.Socket(...))
         for (String blocked : policy.getBlockedImports()) {
@@ -99,19 +101,46 @@ public class CodeSecurityValidator {
                 }
                 regex.append("\\b");
                 Pattern flexiblePattern = Pattern.compile(regex.toString());
-                if (flexiblePattern.matcher(sourceCode).find() || flexiblePattern.matcher(strippedCode).find()) {
+                if (flexiblePattern.matcher(normalizedCode).find() || flexiblePattern.matcher(strippedCode).find()) {
                     log.warn("Security violation: restricted API token detected: {}", pattern);
                     throw new SecurityViolationException("RESTRICTED_API",
                             "Source code contains forbidden API or token: " + pattern);
                 }
             } else {
                 Pattern tokenPattern = Pattern.compile("\\b" + Pattern.quote(pattern) + "\\b");
-                if (tokenPattern.matcher(sourceCode).find() || tokenPattern.matcher(strippedCode).find()) {
+                if (tokenPattern.matcher(normalizedCode).find() || tokenPattern.matcher(strippedCode).find()) {
                     log.warn("Security violation: restricted API token detected: {}", pattern);
                     throw new SecurityViolationException("RESTRICTED_API",
                             "Source code contains forbidden API or token: " + pattern);
                 }
             }
         }
+    }
+
+    /**
+     * Decodes Unicode escape sequences (e.g. \\u0053 -> S) to prevent lexical obfuscation bypasses.
+     */
+    public static String decodeUnicodeEscapes(String input) {
+        if (input == null || !input.contains("\\u")) {
+            return input;
+        }
+        StringBuilder sb = new StringBuilder(input.length());
+        int i = 0;
+        int len = input.length();
+        while (i < len) {
+            char c = input.charAt(i);
+            if (c == '\\' && i + 5 < len && input.charAt(i + 1) == 'u') {
+                try {
+                    int code = Integer.parseInt(input.substring(i + 2, i + 6), 16);
+                    sb.append((char) code);
+                    i += 6;
+                    continue;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            sb.append(c);
+            i++;
+        }
+        return sb.toString();
     }
 }

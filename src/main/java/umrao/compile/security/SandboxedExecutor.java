@@ -42,8 +42,28 @@ public class SandboxedExecutor {
     private final ExecutorService executorService;
     private final Duration defaultTimeout;
 
+    public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
+
     public SandboxedExecutor() {
-        this(Duration.ofSeconds(5));
+        this(resolveDefaultTimeout());
+    }
+
+    private static Duration resolveDefaultTimeout() {
+        String sysProp = System.getProperty("jitforge.execution.timeout.seconds");
+        if (sysProp != null && !sysProp.isBlank()) {
+            try {
+                return Duration.ofSeconds(Long.parseLong(sysProp.trim()));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        String env = System.getenv("EXECUTION_TIMEOUT_SECONDS");
+        if (env != null && !env.isBlank()) {
+            try {
+                return Duration.ofSeconds(Long.parseLong(env.trim()));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return DEFAULT_TIMEOUT;
     }
 
     public SandboxedExecutor(Duration defaultTimeout) {

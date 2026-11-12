@@ -418,4 +418,75 @@ public class MathWorker {
             assertThat(score).isEqualTo(100);
         }
     }
+
+    @Test
+    @DisplayName("CompilerServiceConfig: Builder and environment model holds enterprise knobs")
+    void shouldHoldEnterpriseConfigurations() {
+        var config = umrao.compile.service.config.CompilerServiceConfig.builder()
+                .port(9090)
+                .maxInMemoryEntries(50000)
+                .memoryAwareEviction(true, 80.0, 100)
+                .compilationCacheCapacity(2000)
+                .executionTimeoutSeconds(15)
+                .redis("redis.internal", 6380)
+                .redisPassword("secret")
+                .redisKeyPrefix("custom:app:")
+                .redisDbIndex(2)
+                .redisKeyTtlSeconds(7200)
+                .redisPool(128, 32, 8)
+                .redisTimeoutMs(3000)
+                .redisSsl(true)
+                .tierResolutionOrder(umrao.compile.store.TierResolutionOrder.FILESYSTEM_FIRST)
+                .build();
+
+        assertThat(config.port()).isEqualTo(9090);
+        assertThat(config.maxInMemoryEntries()).isEqualTo(50000);
+        assertThat(config.memoryAwareEvictionEnabled()).isTrue();
+        assertThat(config.memoryThresholdPercent()).isEqualTo(80.0);
+        assertThat(config.memoryEvictionBatchSize()).isEqualTo(100);
+        assertThat(config.compilationCacheCapacity()).isEqualTo(2000);
+        assertThat(config.executionTimeoutSeconds()).isEqualTo(15);
+        assertThat(config.redisHost()).isEqualTo("redis.internal");
+        assertThat(config.redisPort()).isEqualTo(6380);
+        assertThat(config.redisPassword()).isEqualTo("secret");
+        assertThat(config.redisKeyPrefix()).isEqualTo("custom:app:");
+        assertThat(config.redisDbIndex()).isEqualTo(2);
+        assertThat(config.redisKeyTtlSeconds()).isEqualTo(7200);
+        assertThat(config.redisPoolMaxTotal()).isEqualTo(128);
+        assertThat(config.redisPoolMaxIdle()).isEqualTo(32);
+        assertThat(config.redisPoolMinIdle()).isEqualTo(8);
+        assertThat(config.redisTimeoutMs()).isEqualTo(3000);
+        assertThat(config.redisSsl()).isTrue();
+        assertThat(config.tierResolutionOrder()).isEqualTo(umrao.compile.store.TierResolutionOrder.FILESYSTEM_FIRST);
+    }
+
+    @Test
+    @DisplayName("POST /api/execute returns executionTimeMs in JSON response")
+    void shouldReturnExecutionTimeInExecuteResponse() throws Exception {
+        String source = "package com.test.timing; public class FastWorker { public int run() { return 42; } }";
+        HttpRequest compileReq = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/compile"))
+                .header("Content-Type", "text/plain")
+                .POST(HttpRequest.BodyPublishers.ofString(source))
+                .build();
+        client.send(compileReq, HttpResponse.BodyHandlers.ofString());
+
+        String execPayload = """
+                {
+                    "className": "com.test.timing.FastWorker",
+                    "methodName": "run",
+                    "args": []
+                }
+                """;
+        HttpRequest execReq = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/execute"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(execPayload))
+                .build();
+
+        HttpResponse<String> execResp = client.send(execReq, HttpResponse.BodyHandlers.ofString());
+        assertThat(execResp.statusCode()).isEqualTo(200);
+        assertThat(execResp.body()).contains("\"executionTimeMs\":");
+        assertThat(execResp.body()).contains("\"result\":\"42\"");
+    }
 }

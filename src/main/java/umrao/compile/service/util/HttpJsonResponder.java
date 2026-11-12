@@ -37,9 +37,28 @@ import java.util.regex.Pattern;
  */
 public final class HttpJsonResponder {
 
-    public static final int MAX_BODY_BYTES = 10 * 1024 * 1024; // 10MB protection against OOM
+    public static final int DEFAULT_MAX_BODY_BYTES = 10 * 1024 * 1024; // 10MB default protection against OOM
+    public static final int MAX_BODY_BYTES = resolveMaxBodyBytes();
 
     private HttpJsonResponder() {
+    }
+
+    public static int resolveMaxBodyBytes() {
+        String sysProp = System.getProperty("jitforge.max.source.length.bytes");
+        if (sysProp != null && !sysProp.isBlank()) {
+            try {
+                return Integer.parseInt(sysProp.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        String env = System.getenv("MAX_SOURCE_LENGTH_BYTES");
+        if (env != null && !env.isBlank()) {
+            try {
+                return Integer.parseInt(env.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return DEFAULT_MAX_BODY_BYTES;
     }
 
     public static void sendJson(HttpExchange exchange, int statusCode, String responseJson) throws IOException {
@@ -57,6 +76,11 @@ public final class HttpJsonResponder {
     }
 
     public static String readBody(HttpExchange exchange) throws IOException {
+        return readBody(exchange, MAX_BODY_BYTES);
+    }
+
+    public static String readBody(HttpExchange exchange, int maxBytes) throws IOException {
+        int limit = maxBytes > 0 ? maxBytes : MAX_BODY_BYTES;
         try (InputStream is = exchange.getRequestBody();
              ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
             byte[] buf = new byte[4096];
@@ -64,8 +88,8 @@ public final class HttpJsonResponder {
             int total = 0;
             while ((read = is.read(buf)) != -1) {
                 total += read;
-                if (total > MAX_BODY_BYTES) {
-                    throw new IOException("Request payload exceeds maximum permitted size of " + MAX_BODY_BYTES + " bytes");
+                if (total > limit) {
+                    throw new IOException("Request payload exceeds maximum permitted size of " + limit + " bytes");
                 }
                 baos.write(buf, 0, read);
             }

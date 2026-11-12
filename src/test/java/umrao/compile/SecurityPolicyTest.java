@@ -202,4 +202,32 @@ class SecurityPolicyTest {
                     assertThat(sve.getViolationRule()).isEqualTo("RESTRICTED_API");
                 });
     }
+
+    @Test
+    @DisplayName("Should detect and reject Unicode escape obfuscation like \\u0053ystem.exit")
+    void testBlockedUnicodeEscapes() {
+        CodeSecurityValidator validator = new CodeSecurityValidator(SecurityPolicy.strict());
+        String obfuscatedCode = "package umrao.test;\npublic class Tmp { void f() { \\u0053ystem.exit(1); } }";
+
+        assertThatThrownBy(() -> validator.validate(obfuscatedCode))
+                .isInstanceOf(SecurityViolationException.class)
+                .satisfies(e -> {
+                    SecurityViolationException sve = (SecurityViolationException) e;
+                    assertThat(sve.getViolationRule()).isEqualTo("RESTRICTED_API");
+                });
+    }
+
+    @Test
+    @DisplayName("Should reject Class.forName and dynamic ClassLoader evasion in strict policy")
+    void testBlockedClassForName() {
+        CodeSecurityValidator validator = new CodeSecurityValidator(SecurityPolicy.strict());
+        String forNameCode = "package umrao.test;\npublic class Tmp { void f() { Class.forName(\"java.lang.ProcessBuilder\"); } }";
+
+        assertThatThrownBy(() -> validator.validate(forNameCode))
+                .isInstanceOf(SecurityViolationException.class)
+                .satisfies(e -> {
+                    SecurityViolationException sve = (SecurityViolationException) e;
+                    assertThat(sve.getViolationRule()).isEqualTo("RESTRICTED_API");
+                });
+    }
 }

@@ -1,0 +1,31 @@
+{
+  "brand": "JitForge",
+  "tagline": "Enterprise In-Memory Java JIT & Bytecode Engine",
+  "brief": "Enterprise Java runtime compilation, JIT execution, and tiered bytecode microservice platform. Zero disk I/O, sub-millisecond dynamic compilation, virtual threads, and containerized deployment.",
+  "adjectives": ["High-Performance", "Industrial", "Electric", "Deterministic", "Cloud-Native"],
+  "industry": "software",
+  "nav": ["Documentation", "Architecture", "Benchmarks", "GitHub"],
+  "brand_color": "#0B0F19",
+  "tile_color": "#0B0F19",
+  "greyscale": false,
+  "final": true,
+  "round": 1,
+  "concepts": [
+    {
+      "name": "Concept A: The Arc Anvil",
+      "symbol": "dist/jitforge-symbol.svg",
+      "symbol_on_dark": "dist/jitforge-symbol.svg",
+      "symbol_on_tile": "dist/jitforge-symbol.svg",
+      "lockup": "jitforge-horizontal.svg",
+      "lockup_on_dark": "jitforge-horizontal.svg",
+      "avatar": "dist/jitforge-symbol-square.svg",
+      "idea": "An industrial anvil forged by a central high-voltage JIT lightning bolt, synthesizing molten Amber compilation heat with electric Cyan in-memory velocity.",
+      "rationale": [
+        "Unifies the two halves of the brand name: JIT (sub-millisecond execution) and Forge (precision runtime hardening).",
+        "Dual-color gradient: Cool in-memory RAM on the left horn, fiery molten JIT compilation on the right.",
+        "Precision tested down to 16px favicon scale with zero loss in recognition."
+      ]
+    }
+  ],
+  "recommendation": "Concept A is chosen as the official brand identity for JitForge. It establishes an iconic, memorable identifier with deep thematic resonance for Java developers and enterprise infrastructure teams."
+}

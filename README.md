@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/logo/jitforge-hero-render.jpg" alt="JitForge Hero Banner" width="100%" />
+</p>
+
 # ⚡ JitForge
 
 <p align="center">
@@ -6,13 +10,13 @@
   <img src="https://img.shields.io/badge/Podman-OCI_Compliant-892CA0?style=for-the-badge&logo=podman&logoColor=white" alt="Podman" />
   <img src="https://img.shields.io/badge/Redis-Tiered_Cache-DC382D?style=for-the-badge&logo=redis&logoColor=white" alt="Redis" />
   <img src="https://img.shields.io/badge/PostgreSQL-Bytecode_Store-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL" />
-  <img src="https://img.shields.io/badge/Tests-74_Passing-brightgreen?style=for-the-badge&logo=junit5&logoColor=white" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-85_Passing-brightgreen?style=for-the-badge&logo=junit5&logoColor=white" alt="Tests" />
   <img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=for-the-badge" alt="License" />
 </p>
 
 > **Enterprise In-Memory Java Runtime Compilation, JIT Execution & Tiered Bytecode Microservice**  
 > **Author & Developer:** Vivek Umrao  
-> **License:** [Apache License 2.0](LICENSE)
+> **License:** [Apache License 2.0](LICENSE) | **Brand & Logo Assets:** [`assets/logo/`](assets/logo/BRAND-GUIDELINES.md)
 
 A high-performance, in-memory Java runtime compilation, JIT execution, and bytecode synthesis engine. It enables
 compiling and executing dynamic Java code, scripts, and expressions entirely in RAM with zero disk I/O, sub-millisecond
@@ -241,19 +245,82 @@ podman-compose -f deploy/containers/podman-compose.yml down
 
 ---
 
-### 3. Container Configuration & Environment Variables
+### 3. Comprehensive 12-Factor Configuration & Enterprise Knobs
 
-| Variable           | Default Value                                  | Description                                                         |
-|:-------------------|:-----------------------------------------------|:--------------------------------------------------------------------|
-| `SERVER_PORT`      | `8080`                                         | HTTP port exposed by the microservice.                              |
-| `COMPILER_SERVICE` | `true`                                         | When `true` or `--server`, starts HTTP server instead of CLI suite. |
-| `STORAGE_DIR`      | `/var/data/compiler/classes`                   | Path for Tier 3 local filesystem volume storage.                    |
-| `REDIS_HOST`       | `localhost` / `redis`                          | Hostname or IP of the Tier 2 Redis cache container.                 |
-| `REDIS_PORT`       | `6379`                                         | Port of the Redis cache container.                                  |
-| `REDIS_PASSWORD`   | *(empty)*                                      | Optional authentication password for Redis.                         |
-| `DB_URL`           | `jdbc:postgresql://localhost:5432/bytecode_db` | JDBC connection URL for Tier 4 SQL database.                        |
-| `DB_USER`          | `compiler_user`                                | SQL database user.                                                  |
-| `DB_PASSWORD`      | `compiler_pass`                                | SQL database password.                                              |
+JitForge follows the **12-Factor App methodology**. Every setting can be configured dynamically without changing code via **POSIX Environment Variables** or **JVM System Properties** (`-Dkey.name=value` or `-Djitforge.key.name=value`).
+
+#### A. Microservice Core & Resolution Order
+
+| Variable / Property | Default Value | Description |
+|:---|:---|:---|
+| `SERVER_PORT` | `8080` | HTTP port exposed by the microservice. |
+| `COMPILER_SERVICE` | `true` | When `true` or `--server`, starts HTTP daemon instead of CLI demo. |
+| `STORAGE_DIR` | `/var/data/compiler/classes` | Path for Tier 3 local filesystem volume storage (auto-falls back to `build/compiler-storage`). |
+| `TIER_RESOLUTION_ORDER` / `TIER_ORDER` | `REDIS_FIRST` | Resolution chain priority: `REDIS_FIRST` (`RAM > Redis > Disk > DB` for multi-node K8s) or `FILESYSTEM_FIRST` (`RAM > Disk > Redis > DB` for single-node / NVMe SSDs). |
+| `MAX_SOURCE_LENGTH_BYTES` | `10485760` (10 MB) | Maximum permitted payload size for incoming dynamic compilation requests (DoS protection). |
+
+#### B. Memory Management & Proactive OOM Protection
+
+| Variable / Property | Default Value | Description |
+|:---|:---|:---|
+| `MAX_IN_MEMORY_ENTRIES` / `IN_MEMORY_CAPACITY` | `10000` | Maximum number of compiled bytecode classes retained in RAM (Tier 1). Supports `100000+` in large environments. |
+| `MEMORY_AWARE_EVICTION_ENABLED` | `true` | Enables real-time JVM heap pressure monitoring via `Runtime.getRuntime()`. |
+| `MEMORY_THRESHOLD_PERCENT` | `85.0` | Heap usage percentage threshold that triggers proactive eviction of L1 memory entries to prevent container `OOMKilled`. |
+| `MEMORY_EVICTION_BATCH_SIZE` | `50` | Number of oldest L1 in-memory entries to evict per batch when memory pressure is triggered. |
+| `COMPILATION_CACHE_CAPACITY` | `1000` | Maximum capacity of the SHA-256 AST compilation LRU cache. |
+| `EXECUTION_TIMEOUT_SECONDS` | `10` | Hard deadline for `/api/execute` and sandboxed tasks before forced interruption. |
+
+#### C. Enterprise Redis & Existing Cluster Integration
+
+| Variable / Property | Default Value | Description |
+|:---|:---|:---|
+| `REDIS_HOST` | *(empty / in-memory)* | Hostname or IP of the Tier 2 Redis cache. If blank, in-memory mock cache is used. |
+| `REDIS_PORT` | `6379` | TCP port for the Redis instance. |
+| `REDIS_PASSWORD` | *(empty)* | Optional authentication password (AUTH / ACL). |
+| `REDIS_KEY_PREFIX` | `runtime:bytecode:` | Custom Redis key prefix to prevent collision in shared Redis clusters (e.g. `billing:jit:`). |
+| `REDIS_DB_INDEX` | `0` | Redis logical database index (`0`–`15`). |
+| `REDIS_KEY_TTL_SECONDS` | `0` (no expiration) | Expiration TTL in seconds for persisted bytecode keys in Redis (`0` = persistent). |
+| `REDIS_POOL_MAX_TOTAL` | `64` | Maximum active Jedis socket connections in the connection pool. |
+| `REDIS_POOL_MAX_IDLE` | `16` | Maximum idle Jedis socket connections retained in the pool. |
+| `REDIS_POOL_MIN_IDLE` | `4` | Minimum idle connections pre-allocated in the pool for zero cold-start latency. |
+| `REDIS_TIMEOUT_MS` | `2000` | Socket read/connect timeout in milliseconds. |
+| `REDIS_SSL` | `false` | Enables TLS/SSL encryption for cloud Redis (AWS ElastiCache, Azure Cache, Redis Cloud). |
+
+#### D. Persistent Database (Tier 4) & Security Sandbox
+
+| Variable / Property | Default Value | Description |
+|:---|:---|:---|
+| `DB_URL` | *(empty / H2 in-memory)* | JDBC URL for PostgreSQL/H2 L4 persistent bytecode repository. |
+| `DB_USER` | *(empty)* | SQL database username. |
+| `DB_PASSWORD` | *(empty)* | SQL database password. |
+| `SECURITY_SANDBOX_ENABLED` / `SANDBOX_ENABLED` | `true` | Enables strict AST validation, reflection blocks, and execution timeouts. |
+
+---
+
+### 💡 Enterprise Architecture & Adoption Guides
+
+#### How to Integrate With Your Existing Redis Cluster (Zero Code Changes)
+If your organization already runs a shared Redis cluster for caching or session management:
+1. **Namespace Isolation**: Set `REDIS_KEY_PREFIX=myapp:jit:classes:` to isolate JitForge bytecode from other services.
+2. **Dedicated DB Index**: Set `REDIS_DB_INDEX=3` to partition data into a dedicated logical database.
+3. **Connection Pooling**: Adjust `REDIS_POOL_MAX_TOTAL=128` and `REDIS_TIMEOUT_MS=3000` based on your throughput expectations.
+4. **Cloud TLS**: Enable `REDIS_SSL=true` for managed AWS ElastiCache / Azure Redis instances.
+5. **Programmatic (In-Process)**: If embedding JitForge as a library inside a Spring Boot or Quarkus service that already has a `JedisPool`:
+   ```java
+   RedisBytecodeStore customStore = RedisBytecodeStore.builder()
+       .withJedisPool(existingJedisPool)
+       .keyPrefix("app:compiler:")
+       .keyTtlSeconds(86400) // 24-hour cache
+       .build();
+   ```
+
+#### Memory-Aware Eviction & Avoiding OOMKilled
+* **Problem**: In high-velocity environments generating tens of thousands of classes, keeping class bytecodes in RAM heap alongside loaded JVM Metaspace can cause container memory spikes leading to Kubernetes `OOMKilled` (exit code 137).
+* **Solution**: JitForge monitors runtime heap headroom in real-time ($(\text{total} - \text{free}) / \text{max} \times 100$). When heap usage reaches `MEMORY_THRESHOLD_PERCENT` (default 85%), it automatically evicts the oldest entries from the L1 RAM map. Because JitForge persists bytecodes to Redis (Tier 2) and Database (Tier 4), **no bytecode is ever lost**—evicted classes are seamlessly read back on-demand without memory exhaustion.
+
+#### Thread Pinning Avoidance in Java 21 (Project Loom)
+* In Java 21 LTS, virtual threads that encounter standard `synchronized` blocks while waiting on I/O pin their underlying OS carrier thread, causing carrier thread pool starvation.
+* JitForge completely eliminates `synchronized` monitor locks on all critical I/O paths, substituting them with `java.util.concurrent.locks.ReentrantLock`, guaranteeing that virtual threads can yield their carrier threads freely under high concurrency.
 
 ---
 
@@ -961,6 +1028,8 @@ The project uses the **SLF4J 2.x** facade with **Logback Classic**.
 
 ```
 JitForge/
+├── assets/
+│   └── logo/                      # Official brand kit, vector SVGs, favicon, and hero renders
 ├── deploy/
 │   ├── containers/
 │   │   ├── Dockerfile                # Multi-stage production container specification (Docker & Podman)
@@ -968,6 +1037,8 @@ JitForge/
 │   └── scripts/
 │       ├── podman-run.sh             # Podman pod automated setup and runner
 │       └── podman-stop.sh            # Podman pod cleanup script
+├── docs/
+│   └── adr/                       # Architectural Decision Records (ADR-0001 to ADR-0006)
 ├── gradle/
 │   ├── libs.versions.toml         # Gradle Version Catalog (centralized dependency versions)
 │   └── wrapper/                   # Gradle wrapper binaries
@@ -995,8 +1066,23 @@ JitForge/
     │   └── resources/
     │       ├── JavaCode.txt       # Demo source template
     │       └── logback.xml        # Logging configuration
-    └── test/java/                 # 74 JUnit 5 tests (unit, security, HTTP REST, tiered stores, stress)
+    └── test/java/                 # 85 JUnit 5 tests (unit, security, HTTP REST, tiered stores, stress)
 ```
+
+---
+
+## 🏛️ Architectural Decision Records (ADRs)
+
+JitForge maintains formal Architectural Decision Records in [`docs/adr/`](docs/adr/README.md) following the Michael Nygard specification:
+
+| ADR ID | Decision Title | Status | Date |
+| :--- | :--- | :--- | :--- |
+| **[ADR-0001](docs/adr/0001-in-memory-compilation-and-dynamic-linking.md)** | In-Memory Zero-Disk Java Compilation & MemoryClassLoader | **Accepted** | 2026-11-01 |
+| **[ADR-0002](docs/adr/0002-four-tier-bytecode-storage-hierarchy.md)** | Four-Tier Bytecode Storage & Read-Through Upstream Warming | **Accepted** | 2026-11-01 |
+| **[ADR-0003](docs/adr/0003-loom-virtual-threads-and-carrier-pinning-avoidance.md)** | Project Loom Virtual Threads & Carrier Pinning Elimination | **Accepted** | 2026-11-12 |
+| **[ADR-0004](docs/adr/0004-configurable-tier-resolution-order.md)** | Configurable Tier Resolution Order (Redis vs. Filesystem Priority) | **Accepted** | 2026-11-12 |
+| **[ADR-0005](docs/adr/0005-defense-in-depth-sandboxing-and-metaspace-limits.md)** | Defense-in-Depth Sandboxing, Unicode Normalization & Metaspace Bounds | **Accepted** | 2026-11-12 |
+| **[ADR-0006](docs/adr/0006-memory-aware-eviction-and-enterprise-configuration.md)** | Memory-Aware Eviction & Enterprise 12-Factor Configuration | **Accepted** | 2026-11-12 |
 
 ---
 
