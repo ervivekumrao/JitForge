@@ -1,0 +1,155 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "jitforge.fullname" . }}
+  labels:
+    {{- include "jitforge.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "jitforge.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        {{- toYaml .Values.podAnnotations | nindent 8 }}
+      labels:
+        {{- include "jitforge.selectorLabels" . | nindent 8 }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: {{ .Chart.Name }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.config.serverPort }}
+              protocol: TCP
+          env:
+            - name: SERVER_PORT
+              value: {{ .Values.config.serverPort | quote }}
+            - name: COMPILER_SERVICE
+              value: "true"
+            - name: SECURITY_SANDBOX_ENABLED
+              value: {{ .Values.config.sandboxEnabled | quote }}
+            - name: STORAGE_DIR
+              value: {{ .Values.storage.filesystem.storageDir | quote }}
+            - name: TIER_RESOLUTION_ORDER
+              value: {{ .Values.config.tierResolutionOrder | quote }}
+            - name: MAX_IN_MEMORY_ENTRIES
+              value: {{ .Values.config.maxInMemoryEntries | quote }}
+            - name: MEMORY_AWARE_EVICTION_ENABLED
+              value: {{ .Values.config.memoryAwareEvictionEnabled | quote }}
+            - name: MEMORY_THRESHOLD_PERCENT
+              value: {{ .Values.config.memoryThresholdPercent | quote }}
+            - name: MEMORY_EVICTION_BATCH_SIZE
+              value: {{ .Values.config.memoryEvictionBatchSize | quote }}
+            - name: COMPILATION_CACHE_CAPACITY
+              value: {{ .Values.config.compilationCacheCapacity | quote }}
+            - name: EXECUTION_TIMEOUT_SECONDS
+              value: {{ .Values.config.executionTimeoutSeconds | quote }}
+            - name: MAX_SOURCE_LENGTH_BYTES
+              value: {{ .Values.config.maxSourceLengthBytes | quote }}
+            - name: CORS_ALLOWED_ORIGINS
+              value: {{ .Values.config.corsAllowedOrigins | quote }}
+            - name: METRICS_ENABLED
+              value: {{ .Values.config.metricsEnabled | quote }}
+            - name: AUTH_ENABLED
+              value: {{ .Values.config.authEnabled | quote }}
+            {{- if .Values.storage.redis.enabled }}
+            - name: REDIS_HOST
+              value: {{ .Values.storage.redis.host | quote }}
+            - name: REDIS_PORT
+              value: {{ .Values.storage.redis.port | quote }}
+            - name: REDIS_KEY_PREFIX
+              value: {{ .Values.storage.redis.keyPrefix | quote }}
+            - name: REDIS_DB_INDEX
+              value: {{ .Values.storage.redis.dbIndex | quote }}
+            - name: REDIS_KEY_TTL_SECONDS
+              value: {{ .Values.storage.redis.keyTtlSeconds | quote }}
+            - name: REDIS_SSL
+              value: {{ .Values.storage.redis.ssl | quote }}
+            {{- end }}
+            {{- if .Values.storage.database.enabled }}
+            - name: DB_URL
+              value: {{ .Values.storage.database.url | quote }}
+            - name: DB_USER
+              value: {{ .Values.storage.database.user | quote }}
+            {{- end }}
+            {{- if .Values.secrets.existingSecretName }}
+            - name: DB_PASSWORD_FILE
+              value: "/run/secrets/credentials/{{ .Values.secrets.dbPasswordKey }}"
+            - name: REDIS_PASSWORD_FILE
+              value: "/run/secrets/credentials/{{ .Values.secrets.redisPasswordKey }}"
+            - name: API_KEYS_FILE
+              value: "/run/secrets/credentials/{{ .Values.secrets.apiKeysKey }}"
+            {{- end }}
+            {{- if .Values.extraClasspath.enabled }}
+            - name: EXTRA_CLASSPATH_DIR
+              value: {{ .Values.extraClasspath.mountPath | quote }}
+            {{- end }}
+          livenessProbe:
+            httpGet:
+              path: /api/live
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /api/ready
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: storage-data
+              mountPath: {{ .Values.storage.filesystem.storageDir }}
+            {{- if .Values.secrets.existingSecretName }}
+            - name: credentials
+              mountPath: /run/secrets/credentials
+              readOnly: true
+            {{- end }}
+            {{- if .Values.extraClasspath.enabled }}
+            - name: extra-classpath
+              mountPath: {{ .Values.extraClasspath.mountPath }}
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: storage-data
+          {{- if .Values.storage.filesystem.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ include "jitforge.fullname" . }}-pvc
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- if .Values.secrets.existingSecretName }}
+        - name: credentials
+          secret:
+            secretName: {{ .Values.secrets.existingSecretName }}
+        {{- end }}
+        {{- if .Values.extraClasspath.enabled }}
+        - name: extra-classpath
+          {{- if .Values.extraClasspath.configMapName }}
+          configMap:
+            name: {{ .Values.extraClasspath.configMapName }}
+          {{- else if .Values.extraClasspath.existingClaimName }}
+          persistentVolumeClaim:
+            claimName: {{ .Values.extraClasspath.existingClaimName }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        {{- end }}

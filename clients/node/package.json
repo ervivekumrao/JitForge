@@ -1,0 +1,23 @@
+{
+  "name": "jitforge",
+  "version": "1.0.0",
+  "description": "TypeScript / JavaScript client SDK for JitForge runtime compilation and execution engine",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc"
+  },
+  "keywords": [
+    "jitforge",
+    "compiler",
+    "jit",
+    "bytecode",
+    "java"
+  ],
+  "author": "Vivek Umrao",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ervivekumrao/JitForge.git"
+  }
+}

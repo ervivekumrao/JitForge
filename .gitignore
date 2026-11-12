@@ -91,3 +91,14 @@ skills/
 /build/compiler-storage/
 storage/
 .classes/
+
+# Architecture Assessments & Reports
+architecture-assessment/
+
+# Polyglot Client SDKs & Caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+node_modules/
+

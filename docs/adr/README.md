@@ -14,6 +14,7 @@ This directory contains records of significant architectural decisions made in t
 | **[ADR-0004](0004-configurable-tier-resolution-order.md)** | Configurable Tier Resolution Order (Redis vs. Filesystem Priority) | **Accepted** | 2026-11-12 |
 | **[ADR-0005](0005-defense-in-depth-sandboxing-and-metaspace-limits.md)** | Defense-in-Depth Sandboxing, Unicode Normalization & Metaspace Bounds | **Accepted** | 2026-11-12 |
 | **[ADR-0006](0006-memory-aware-eviction-and-enterprise-configuration.md)** | Memory-Aware Eviction & Enterprise 12-Factor Configuration | **Accepted** | 2026-11-12 |
+| **[ADR-0007](0007-centralized-hashing-utility-and-pipeline-enforcement.md)** | Centralized Hashing Utility & Build Pipeline Enforcement | **Accepted** | 2026-11-12 |
 
 ---
 

@@ -1,0 +1,19 @@
+apiVersion: v2
+name: jitforge
+description: Enterprise In-Memory Java Runtime Compilation, JIT Execution & Tiered Bytecode Microservice
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - java
+  - compiler
+  - jit
+  - bytecode
+  - loom
+  - microservice
+home: https://github.com/ervivekumrao/JitForge
+sources:
+  - https://github.com/ervivekumrao/JitForge
+maintainers:
+  - name: Vivek Umrao
+    email: vivek@umrao.com

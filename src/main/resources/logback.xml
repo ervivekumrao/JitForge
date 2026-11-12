@@ -10,7 +10,7 @@
     </appender>
 
     <!-- Project-specific logging level: set to DEBUG for fine-grained compilation tracing -->
-    <logger name="umrao.compile" level="INFO" additivity="false">
+    <logger name="io.github.ervivekumrao.jitforge" level="INFO" additivity="false">
         <appender-ref ref="CONSOLE" />
     </logger>
 

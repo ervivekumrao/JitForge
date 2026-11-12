@@ -1,6 +1,6 @@
-package umrao.generated;
+package io.github.ervivekumrao.jitforge.generated;
 
-import umrao.std.Message;
+import io.github.ervivekumrao.jitforge.std.Message;
 
 public class MessageImpl implements Message {
     public void showMessage() {

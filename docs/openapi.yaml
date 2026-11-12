@@ -1,0 +1,269 @@
+openapi: 3.0.3
+info:
+  title: JitForge Enterprise Runtime Compilation & Bytecode Service
+  description: |
+    Enterprise high-throughput Java in-memory runtime compilation, JIT execution,
+    and 4-tier distributed bytecode storage microservice running on Java 21 Loom Virtual Threads.
+  version: 1.0.0
+  contact:
+    name: Vivek Umrao
+    url: https://github.com/ervivekumrao/JitForge
+  license:
+    name: Apache 2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0.html
+
+servers:
+  - url: http://localhost:8080
+    description: Local JitForge daemon
+  - url: http://jitforge.internal:8080
+    description: Kubernetes cluster internal service
+
+security:
+  - ApiKeyAuth: []
+  - BearerAuth: []
+  - {}
+
+paths:
+  /api/health:
+    get:
+      summary: Health & Uptime Status
+      description: Returns service liveness, uptime in milliseconds, and engine version.
+      security: []
+      responses:
+        '200':
+          description: Service is healthy and active.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "UP"
+                  uptimeMs:
+                    type: integer
+                    example: 12450
+                  version:
+                    type: string
+                    example: "1.0.0"
+
+  /api/live:
+    get:
+      summary: Kubernetes Liveness Probe
+      description: Returns HTTP 200 as long as the HTTP daemon process is alive.
+      security: []
+      responses:
+        '200':
+          description: Container is alive.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "ALIVE"
+                  uptimeMs:
+                    type: integer
+                  version:
+                    type: string
+
+  /api/ready:
+    get:
+      summary: Kubernetes Readiness Probe
+      description: Actively probes the storage backends (Filesystem, Redis, SQL Database) before accepting cluster traffic.
+      security: []
+      responses:
+        '200':
+          description: All storage tiers are operational and ready.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "READY"
+                  uptimeMs:
+                    type: integer
+                  checks:
+                    type: object
+                    properties:
+                      memory:
+                        type: string
+                        example: "UP"
+                      filesystem:
+                        type: string
+                        example: "UP"
+                      redis:
+                        type: string
+                        example: "UP"
+                      database:
+                        type: string
+                        example: "UP"
+        '503':
+          description: One or more critical storage backends are unreachable.
+
+  /api/metrics:
+    get:
+      summary: Prometheus / OpenMetrics Telemetry
+      description: Exports real-time JVM metrics, compilation counters, latency percentiles, and tier sizes in Prometheus text format.
+      security: []
+      responses:
+        '200':
+          description: Prometheus formatted text.
+          content:
+            text/plain:
+              schema:
+                type: string
+
+  /api/tiers:
+    get:
+      summary: Multi-Tier Storage Hierarchy Status
+      description: Inspects active class counts and health across L1 Memory, L2 Redis, L3 Filesystem, and L4 Database.
+      responses:
+        '200':
+          description: Tier health status.
+          content:
+            application/json:
+              schema:
+                type: object
+
+  /api/compile:
+    post:
+      summary: Dynamic In-Memory Compilation
+      description: Compiles standalone Java or Groovy source code in RAM without disk I/O, caches bytecode, and persists across tiers.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - sourceCode
+              properties:
+                sourceCode:
+                  type: string
+                  description: Standalone Java or Groovy source code.
+                  example: "package com.calc;\npublic class Adder {\n  public static int add(int a, int b) { return a + b; }\n}"
+                compiler:
+                  type: string
+                  description: Compiler engine selection.
+                  enum: [JAVAC, JANINO, GROOVY]
+                  default: JAVAC
+          text/plain:
+            schema:
+              type: string
+              description: Raw Java source code string.
+      responses:
+        '200':
+          description: Compilation succeeded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  compiler:
+                    type: string
+                    example: "JAVAC"
+                  className:
+                    type: string
+                    example: "com.calc.Adder"
+                  compileTimeMs:
+                    type: integer
+                    example: 45
+                  cached:
+                    type: boolean
+                    example: false
+                  bytecode:
+                    type: string
+                    description: Base64-encoded compiled class bytecode.
+        '400':
+          description: Compilation failure or security policy violation.
+        '401':
+          description: Unauthorized - missing or invalid API Key.
+
+  /api/execute:
+    post:
+      summary: Dynamic Method Invocation
+      description: Executes methods on compiled classes inside a sandboxed thread with strict timeout enforcement.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - className
+                - methodName
+              properties:
+                className:
+                  type: string
+                  example: "com.calc.Adder"
+                methodName:
+                  type: string
+                  example: "add"
+                args:
+                  type: array
+                  items:
+                    type: string
+                  example: ["10", "25"]
+      responses:
+        '200':
+          description: Method executed successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  className:
+                    type: string
+                  methodName:
+                    type: string
+                  result:
+                    type: string
+                    example: "35"
+                  executionTimeMs:
+                    type: integer
+        '404':
+          description: Class or method not found.
+        '500':
+          description: Execution timeout or runtime invocation exception.
+
+  /api/bytecode:
+    get:
+      summary: Retrieve Compiled Bytecode
+      description: Returns raw binary .class file or Base64 payload.
+      parameters:
+        - name: class
+          in: query
+          required: true
+          schema:
+            type: string
+          example: "com.calc.Adder"
+      responses:
+        '200':
+          description: Raw binary class bytecode.
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          description: Class bytecode not found in any storage tier.
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    BearerAuth:
+      type: http
+      scheme: bearer

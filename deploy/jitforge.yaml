@@ -1,0 +1,80 @@
+# ==============================================================================
+# JitForge Enterprise Configuration Specification
+# Reference YAML configuration for standalone and containerized deployments.
+# All fields can be overridden via environment variables or JVM system properties.
+# ==============================================================================
+
+server:
+  # HTTP server listening port
+  port: 8080
+  # Maximum allowed source code payload in bytes (default: 10MB)
+  maxSourceLengthBytes: 10485760
+  # CORS allowed origins header (default: "*")
+  corsAllowedOrigins: "*"
+  # Authentication control
+  auth:
+    enabled: false
+    # Comma-separated API keys, or use API_KEYS_FILE to mount Kubernetes secret
+    apiKeys: ""
+
+compilation:
+  # Default compiler engine: JAVAC, JANINO, or GROOVY
+  defaultEngine: "JAVAC"
+  # In-memory LRU compilation cache capacity
+  cacheCapacity: 1000
+  # Maximum allowed execution time for dynamic method invocation (seconds)
+  executionTimeoutSeconds: 10
+  # Path to external directory containing third-party or domain model JARs
+  extraClasspathDir: "/var/data/compiler/ext-libs"
+
+storage:
+  # Tier resolution order: REDIS_FIRST, FILESYSTEM_FIRST, or DATABASE_FIRST
+  tierResolutionOrder: "REDIS_FIRST"
+  # Tier 3: Local filesystem storage
+  filesystem:
+    enabled: true
+    storageDir: "/var/data/compiler/classes"
+  # Tier 2: Distributed Redis cache
+  redis:
+    host: "localhost"
+    port: 6379
+    password: ""
+    # Optional path to secret file containing Redis password
+    passwordFile: ""
+    keyPrefix: "runtime:bytecode:"
+    dbIndex: 0
+    keyTtlSeconds: 0 # 0 = persistent, no TTL expiration
+    ssl: false
+    timeoutMs: 2000
+    pool:
+      maxTotal: 64
+      maxIdle: 16
+      minIdle: 4
+  # Tier 4: SQL Database storage
+  database:
+    # JDBC connection URL (PostgreSQL, MySQL, MariaDB, Oracle, H2)
+    url: ""
+    user: ""
+    password: ""
+    # Optional path to secret file containing DB password
+    passwordFile: ""
+
+memory:
+  # Maximum number of classes stored in RAM (Tier 1)
+  maxInMemoryEntries: 10000
+  # Proactive memory-aware eviction to prevent JVM heap exhaustion
+  memoryAwareEvictionEnabled: true
+  # Heap usage percentage threshold triggering eviction batch
+  thresholdPercent: 85.0
+  # Number of oldest classes evicted per batch when threshold is exceeded
+  evictionBatchSize: 50
+
+security:
+  # Enable proactive AST lexical inspection sandbox
+  sandboxEnabled: true
+
+observability:
+  # Enable Prometheus / OpenMetrics scraping endpoint at /api/metrics and /metrics
+  metricsEnabled: true
+  logFormat: "text" # text or json
+  logLevel: "INFO"

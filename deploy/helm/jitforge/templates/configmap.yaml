@@ -1,0 +1,28 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "jitforge.fullname" . }}-config
+  labels:
+    {{- include "jitforge.labels" . | nindent 4 }}
+data:
+  jitforge.yaml: |
+    server:
+      port: {{ .Values.config.serverPort }}
+      maxSourceLengthBytes: {{ .Values.config.maxSourceLengthBytes }}
+      corsAllowedOrigins: {{ .Values.config.corsAllowedOrigins | quote }}
+      auth:
+        enabled: {{ .Values.config.authEnabled }}
+    compilation:
+      cacheCapacity: {{ .Values.config.compilationCacheCapacity }}
+      executionTimeoutSeconds: {{ .Values.config.executionTimeoutSeconds }}
+    storage:
+      tierResolutionOrder: {{ .Values.config.tierResolutionOrder | quote }}
+    memory:
+      maxInMemoryEntries: {{ .Values.config.maxInMemoryEntries }}
+      memoryAwareEvictionEnabled: {{ .Values.config.memoryAwareEvictionEnabled }}
+      thresholdPercent: {{ .Values.config.memoryThresholdPercent }}
+      evictionBatchSize: {{ .Values.config.memoryEvictionBatchSize }}
+    security:
+      sandboxEnabled: {{ .Values.config.sandboxEnabled }}
+    observability:
+      metricsEnabled: {{ .Values.config.metricsEnabled }}

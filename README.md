@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/Podman-OCI_Compliant-892CA0?style=for-the-badge&logo=podman&logoColor=white" alt="Podman" />
   <img src="https://img.shields.io/badge/Redis-Tiered_Cache-DC382D?style=for-the-badge&logo=redis&logoColor=white" alt="Redis" />
   <img src="https://img.shields.io/badge/PostgreSQL-Bytecode_Store-4169E1?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL" />
-  <img src="https://img.shields.io/badge/Tests-85_Passing-brightgreen?style=for-the-badge&logo=junit5&logoColor=white" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-92_Passing-brightgreen?style=for-the-badge&logo=junit5&logoColor=white" alt="Tests" />
   <img src="https://img.shields.io/badge/License-Apache_2.0-blue?style=for-the-badge" alt="License" />
 </p>
 
@@ -38,8 +38,19 @@ caching, robust multi-tier dependency resolution, containerized microservices, a
 - [🦭 Running as a Service in Podman Containers](#-running-as-a-service-in-podman-containers)
   - [Podman Pod Script](#1-build-and-start-via-podman-pod-script-recommended)
   - [Podman Compose](#2-start-via-podman-compose)
-  - [Configuration & Environment Variables](#3-container-configuration--environment-variables)
+  - [Configuration & 12-Factor Enterprise Knobs](#3-comprehensive-12-factor-configuration--enterprise-knobs)
   - [REST API Endpoints & `curl` Examples](#4-rest-api-endpoints--curl-examples)
+- [☸️ Kubernetes & Helm Deployment](#️-kubernetes--helm-deployment)
+  - [Helm Chart Installation](#1-helm-chart-installation-deployhelmjitforge)
+  - [Standalone Kubernetes Manifests](#2-standalone-kubernetes-manifests)
+  - [Kubernetes Secret Files & ConfigMaps](#3-kubernetes-secret-files--configmaps)
+- [🔌 Polyglot Client SDKs & Integration](#-polyglot-client-sdks--integration)
+  - [Java Client SDK](#1-java-client-sdk-iogithubervivekumraojitforgeclientjitforgeclient)
+  - [Spring Boot Auto-Configuration](#2-spring-boot-auto-configuration)
+  - [Python Client SDK](#3-python-client-sdk-clientspython)
+  - [Node.js / TypeScript SDK](#4-nodejs--typescript-sdk-clientsnode)
+- [📊 Cloud-Native Observability & Prometheus Metrics](#-cloud-native-observability--prometheus-metrics)
+- [📖 OpenAPI 3.0 Specification](#-openapi-30-specification)
 - [🏗️ Industry-Grade Container Engineering](#️-industry-grade-container-engineering-deploycontainersdockerfile)
 - [🏛️ Multi-Tier Architecture & Resolution Flow](#️-multi-tier-architecture--resolution-flow)
 - [📐 Architectural Design Principles & Patterns](#-architectural-design-principles--patterns)
@@ -247,53 +258,75 @@ podman-compose -f deploy/containers/podman-compose.yml down
 
 ### 3. Comprehensive 12-Factor Configuration & Enterprise Knobs
 
-JitForge follows the **12-Factor App methodology**. Every setting can be configured dynamically without changing code via **POSIX Environment Variables** or **JVM System Properties** (`-Dkey.name=value` or `-Djitforge.key.name=value`).
+JitForge follows the **12-Factor App methodology**. Every setting can be configured dynamically without changing code via a multi-tiered configuration engine supporting:
 
-#### A. Microservice Core & Resolution Order
+1. **CLI Flags**: `--server`, `--port 8080`, `--config deploy/jitforge.yaml`
+2. **JVM System Properties**: `-Dkey=val` or `-Djitforge.key=val`
+3. **POSIX Environment Variables**: `SERVER_PORT=8080`, `REDIS_HOST=redis`, etc.
+4. **Configuration Files**: YAML (`deploy/jitforge.yaml`), Java Properties (`application.properties`), or `.env` files.
+5. **Kubernetes Secret Files (`*_FILE`)**: Mounting secret volumes securely without leaking credentials into process environment variables.
 
-| Variable / Property | Default Value | Description |
+#### A. Microservice Core, Network & Observability
+
+| Variable / Property / YAML Key | Default Value | Description |
 |:---|:---|:---|
-| `SERVER_PORT` | `8080` | HTTP port exposed by the microservice. |
-| `COMPILER_SERVICE` | `true` | When `true` or `--server`, starts HTTP daemon instead of CLI demo. |
-| `STORAGE_DIR` | `/var/data/compiler/classes` | Path for Tier 3 local filesystem volume storage (auto-falls back to `build/compiler-storage`). |
-| `TIER_RESOLUTION_ORDER` / `TIER_ORDER` | `REDIS_FIRST` | Resolution chain priority: `REDIS_FIRST` (`RAM > Redis > Disk > DB` for multi-node K8s) or `FILESYSTEM_FIRST` (`RAM > Disk > Redis > DB` for single-node / NVMe SSDs). |
-| `MAX_SOURCE_LENGTH_BYTES` | `10485760` (10 MB) | Maximum permitted payload size for incoming dynamic compilation requests (DoS protection). |
+| `SERVER_PORT` / `server.port` | `8080` | HTTP port exposed by the microservice. |
+| `COMPILER_SERVICE` / `server.enabled` | `true` | When `true` or `--server`, starts HTTP daemon instead of CLI demo. |
+| `CONFIG_FILE` / `--config` | *(empty)* | Path to external YAML, properties, or `.env` configuration file (e.g. `deploy/jitforge.yaml`). |
+| `STORAGE_DIR` / `storage.dir` | `/var/data/compiler/classes` | Path for Tier 3 local filesystem volume storage (auto-falls back to `build/compiler-storage`). |
+| `TIER_RESOLUTION_ORDER` / `storage.order` | `REDIS_FIRST` | Resolution chain priority: `REDIS_FIRST` (`RAM > Redis > Disk > DB`) or `FILESYSTEM_FIRST` (`RAM > Disk > Redis > DB`). |
+| `MAX_SOURCE_LENGTH_BYTES` / `compiler.maxSourceLengthBytes` | `10485760` (10 MB) | Maximum permitted payload size for incoming dynamic compilation requests (DoS protection). |
+| `EXTRA_CLASSPATH_DIR` / `compiler.extraClasspathDir` | *(empty)* | Path to directory containing external JARs/classes mounted at runtime and automatically added to compilation classpath. |
 
-#### B. Memory Management & Proactive OOM Protection
+#### B. Enterprise Security, API Key Auth & CORS
 
-| Variable / Property | Default Value | Description |
+| Variable / Property / YAML Key | Default Value | Description |
 |:---|:---|:---|
-| `MAX_IN_MEMORY_ENTRIES` / `IN_MEMORY_CAPACITY` | `10000` | Maximum number of compiled bytecode classes retained in RAM (Tier 1). Supports `100000+` in large environments. |
-| `MEMORY_AWARE_EVICTION_ENABLED` | `true` | Enables real-time JVM heap pressure monitoring via `Runtime.getRuntime()`. |
-| `MEMORY_THRESHOLD_PERCENT` | `85.0` | Heap usage percentage threshold that triggers proactive eviction of L1 memory entries to prevent container `OOMKilled`. |
-| `MEMORY_EVICTION_BATCH_SIZE` | `50` | Number of oldest L1 in-memory entries to evict per batch when memory pressure is triggered. |
-| `COMPILATION_CACHE_CAPACITY` | `1000` | Maximum capacity of the SHA-256 AST compilation LRU cache. |
-| `EXECUTION_TIMEOUT_SECONDS` | `10` | Hard deadline for `/api/execute` and sandboxed tasks before forced interruption. |
+| `API_KEYS` / `auth.apiKeys` | *(empty / open)* | Comma-separated list of valid API keys for authenticating requests. |
+| `API_KEYS_FILE` / `auth.apiKeysFile` | *(empty)* | Path to Kubernetes secret file containing API keys (supports comma or newline-separated keys). |
+| `API_KEY_HEADER` / `auth.apiKeyHeader` | `X-API-Key` | Custom HTTP header inspected for API key (Bearer token in `Authorization` also supported). |
+| `CORS_ALLOWED_ORIGINS` / `cors.allowedOrigins` | `*` | Allowed CORS origins for browser/web clients (e.g., `https://my-app.internal`). |
+| `SECURITY_SANDBOX_ENABLED` / `security.sandboxEnabled` | `true` | Enables strict AST validation, reflection blocks, and execution timeouts. |
+| `EXECUTION_TIMEOUT_SECONDS` / `security.executionTimeoutSeconds` | `10` | Hard deadline in seconds for `/api/execute` tasks before forced interruption. |
 
-#### C. Enterprise Redis & Existing Cluster Integration
+> [!NOTE]
+> Probes and observability endpoints (`/api/health`, `/api/live`, `/api/ready`, `/api/metrics`) are unauthenticated by default so Kubernetes orchestrators and Prometheus scrapers can access them without credentials.
 
-| Variable / Property | Default Value | Description |
+#### C. Memory Management & Proactive OOM Protection
+
+| Variable / Property / YAML Key | Default Value | Description |
 |:---|:---|:---|
-| `REDIS_HOST` | *(empty / in-memory)* | Hostname or IP of the Tier 2 Redis cache. If blank, in-memory mock cache is used. |
-| `REDIS_PORT` | `6379` | TCP port for the Redis instance. |
-| `REDIS_PASSWORD` | *(empty)* | Optional authentication password (AUTH / ACL). |
-| `REDIS_KEY_PREFIX` | `runtime:bytecode:` | Custom Redis key prefix to prevent collision in shared Redis clusters (e.g. `billing:jit:`). |
-| `REDIS_DB_INDEX` | `0` | Redis logical database index (`0`–`15`). |
-| `REDIS_KEY_TTL_SECONDS` | `0` (no expiration) | Expiration TTL in seconds for persisted bytecode keys in Redis (`0` = persistent). |
-| `REDIS_POOL_MAX_TOTAL` | `64` | Maximum active Jedis socket connections in the connection pool. |
-| `REDIS_POOL_MAX_IDLE` | `16` | Maximum idle Jedis socket connections retained in the pool. |
-| `REDIS_POOL_MIN_IDLE` | `4` | Minimum idle connections pre-allocated in the pool for zero cold-start latency. |
-| `REDIS_TIMEOUT_MS` | `2000` | Socket read/connect timeout in milliseconds. |
-| `REDIS_SSL` | `false` | Enables TLS/SSL encryption for cloud Redis (AWS ElastiCache, Azure Cache, Redis Cloud). |
+| `MAX_IN_MEMORY_ENTRIES` / `memory.maxEntries` | `10000` | Maximum number of compiled bytecode classes retained in RAM (Tier 1). Supports `100000+`. |
+| `MEMORY_AWARE_EVICTION_ENABLED` / `memory.evictionEnabled` | `true` | Enables real-time JVM heap pressure monitoring via `Runtime.getRuntime()`. |
+| `MEMORY_THRESHOLD_PERCENT` / `memory.thresholdPercent` | `85.0` | Heap usage percentage threshold triggering proactive eviction of L1 RAM entries to prevent container `OOMKilled`. |
+| `MEMORY_EVICTION_BATCH_SIZE` / `memory.evictionBatchSize` | `50` | Number of oldest L1 in-memory entries to evict per batch when memory pressure is triggered. |
+| `COMPILATION_CACHE_CAPACITY` / `memory.compilationCacheCapacity` | `1000` | Maximum capacity of the SHA-256 AST compilation LRU cache. |
 
-#### D. Persistent Database (Tier 4) & Security Sandbox
+#### D. Enterprise Redis & Existing Cluster Integration
 
-| Variable / Property | Default Value | Description |
+| Variable / Property / YAML Key | Default Value | Description |
 |:---|:---|:---|
-| `DB_URL` | *(empty / H2 in-memory)* | JDBC URL for PostgreSQL/H2 L4 persistent bytecode repository. |
-| `DB_USER` | *(empty)* | SQL database username. |
-| `DB_PASSWORD` | *(empty)* | SQL database password. |
-| `SECURITY_SANDBOX_ENABLED` / `SANDBOX_ENABLED` | `true` | Enables strict AST validation, reflection blocks, and execution timeouts. |
+| `REDIS_HOST` / `redis.host` | *(empty / in-memory)* | Hostname or IP of the Tier 2 Redis cache. If blank, in-memory mock cache is used. |
+| `REDIS_PORT` / `redis.port` | `6379` | TCP port for the Redis instance. |
+| `REDIS_PASSWORD` / `redis.password` | *(empty)* | Optional authentication password (AUTH / ACL). |
+| `REDIS_PASSWORD_FILE` / `redis.passwordFile` | *(empty)* | Path to file containing Redis password (for Kubernetes secret volume mount). |
+| `REDIS_KEY_PREFIX` / `redis.keyPrefix` | `runtime:bytecode:` | Custom Redis key prefix to prevent collision in shared Redis clusters (e.g. `billing:jit:`). |
+| `REDIS_DB_INDEX` / `redis.dbIndex` | `0` | Redis logical database index (`0`–`15`). |
+| `REDIS_KEY_TTL_SECONDS` / `redis.keyTtlSeconds` | `0` (no expiration) | Expiration TTL in seconds for persisted bytecode keys in Redis (`0` = persistent). |
+| `REDIS_POOL_MAX_TOTAL` / `redis.poolMaxTotal` | `64` | Maximum active Jedis socket connections in the connection pool. |
+| `REDIS_POOL_MAX_IDLE` / `redis.poolMaxIdle` | `16` | Maximum idle Jedis socket connections retained in the pool. |
+| `REDIS_POOL_MIN_IDLE` / `redis.poolMinIdle` | `4` | Minimum idle connections pre-allocated in the pool for zero cold-start latency. |
+| `REDIS_TIMEOUT_MS` / `redis.timeoutMs` | `2000` | Socket read/connect timeout in milliseconds. |
+| `REDIS_SSL` / `redis.ssl` | `false` | Enables TLS/SSL encryption for cloud Redis (AWS ElastiCache, Azure Cache, Redis Cloud). |
+
+#### E. Persistent Database (Tier 4)
+
+| Variable / Property / YAML Key | Default Value | Description |
+|:---|:---|:---|
+| `DB_URL` / `database.url` | *(empty / H2 in-memory)* | JDBC URL for PostgreSQL/H2 L4 persistent bytecode repository. |
+| `DB_USER` / `database.user` | *(empty)* | SQL database username. |
+| `DB_PASSWORD` / `database.password` | *(empty)* | SQL database password. |
+| `DB_PASSWORD_FILE` / `database.passwordFile` | *(empty)* | Path to file containing database password (for Kubernetes secret volume mount). |
 
 ---
 
@@ -328,14 +361,17 @@ If your organization already runs a shared Redis cluster for caching or session 
 
 #### REST API Endpoints Overview
 
-| Endpoint                           | Method | Input Format        | Output Format                | Description                                                                |
-|:-----------------------------------|:-------|:--------------------|:-----------------------------|:---------------------------------------------------------------------------|
-| `/api/health`                      | `GET`  | -                   | JSON                         | Health status, uptime, and version.                                        |
-| `/api/tiers`                       | `GET`  | -                   | JSON                         | Availability and metrics for all 4 storage tiers.                          |
-| `/api/compile`                     | `POST` | JSON / `text/plain` | JSON (with Base64 bytecode)  | Compiles code in RAM using chosen compiler and returns bytecode.           |
-| `/api/execute`                     | `POST` | JSON                | JSON                         | Invokes a method dynamically on the server without reflection boilerplate. |
-| `/api/bytecode/{className}`        | `GET`  | Path variable       | Binary stream or Base64 JSON | Downloads raw `.class` binary bytecode or Base64 for a class.              |
-| `/api/classes/{pkg}/{Class}.class` | `GET`  | URL path            | `application/java-vm-type`   | Serves `.class` streams for standard Java `URLClassLoader`.                |
+| Endpoint                           | Method | Auth Required | Input Format        | Output Format                | Description                                                                |
+|:-----------------------------------|:-------|:--------------|:--------------------|:-----------------------------|:---------------------------------------------------------------------------|
+| `/api/live` (or `/live`)           | `GET`  | No            | -                   | JSON                         | Kubernetes Liveness probe (HTTP 200 `UP`).                                 |
+| `/api/ready` (or `/ready`)         | `GET`  | No            | -                   | JSON                         | Kubernetes Readiness probe (verifies memory pressure & active stores).     |
+| `/api/metrics`                     | `GET`  | No            | -                   | Text / OpenMetrics           | Prometheus scraping endpoint exposing compilation & tier metrics.         |
+| `/api/health`                      | `GET`  | No            | -                   | JSON                         | General health status, uptime, and version.                                |
+| `/api/tiers`                       | `GET`  | When enabled  | -                   | JSON                         | Availability, status, and class counts across all 4 storage tiers.         |
+| `/api/compile`                     | `POST` | When enabled  | JSON / `text/plain` | JSON (with Base64 bytecode)  | Compiles code in RAM using chosen compiler and returns bytecode.           |
+| `/api/execute`                     | `POST` | When enabled  | JSON                | JSON                         | Invokes a method dynamically on the server without reflection boilerplate. |
+| `/api/bytecode/{className}`        | `GET`  | When enabled  | Path or `?class=..` | Binary stream or Base64 JSON | Downloads raw `.class` binary bytecode or Base64 for a class.              |
+| `/api/classes/{pkg}/{Class}.class` | `GET`  | When enabled  | URL path            | `application/java-vm-type`   | Serves `.class` streams for standard Java `URLClassLoader`.                |
 
 ---
 
@@ -657,6 +693,261 @@ curl -s -X POST http://localhost:8080/api/execute \
   "result": "Metric [CPU_UTIL]: Ratio = 0.86"
 }
 ```
+
+---
+
+## ☸️ Kubernetes & Helm Deployment
+
+JitForge provides production-ready deployment assets for any Kubernetes cluster (AWS EKS, Google GKE, Azure AKS, OpenShift, or local Minikube/k3s).
+
+### 1. Helm Chart Installation (`deploy/helm/jitforge`)
+
+A comprehensive Helm chart is provided in [`deploy/helm/jitforge`](deploy/helm/jitforge/) supporting configurable replicas, Ingress with TLS, Horizontal Pod Autoscaling (HPA), Prometheus `ServiceMonitor`, and Tier 3 PersistentVolumeClaims:
+
+```bash
+# Install with default configuration (single replica, in-memory storage)
+helm install jitforge deploy/helm/jitforge
+
+# Install with custom values (e.g. enabling Redis & PostgreSQL tier persistence)
+helm install jitforge deploy/helm/jitforge \
+  --set replicaCount=3 \
+  --set redis.enabled=true \
+  --set redis.host=redis-cluster.database.svc.cluster.local \
+  --set persistence.enabled=true \
+  --set persistence.size=20Gi \
+  --set serviceMonitor.enabled=true
+```
+
+To customize all parameters, create a local `values-override.yaml` based on [`deploy/helm/jitforge/values.yaml`](deploy/helm/jitforge/values.yaml) and install:
+
+```bash
+helm upgrade --install jitforge deploy/helm/jitforge -f values-override.yaml
+```
+
+### 2. Standalone Kubernetes Manifests
+
+If your team uses GitOps (ArgoCD, Flux) with raw Kubernetes manifests, a pre-configured standalone manifest is provided in [`deploy/kubernetes/jitforge-standalone.yaml`](deploy/kubernetes/jitforge-standalone.yaml):
+
+```bash
+kubectl apply -f deploy/kubernetes/jitforge-standalone.yaml
+```
+
+This provisions:
+- `Namespace`: `jitforge`
+- `ConfigMap`: Pre-configured environment variables and logback options.
+- `Secret`: Protected credentials for Redis and PostgreSQL.
+- `PersistentVolumeClaim`: 10Gi storage volume for Tier 3 bytecode persistence.
+- `Deployment`: 2 replicas with non-root security context, readiness/liveness probes, and CPU/RAM requests/limits.
+- `Service`: ClusterIP routing on port `8080`.
+
+### 3. Kubernetes Secret Files & ConfigMaps
+
+To adhere to enterprise security standards, avoid placing database or Redis passwords in plain environment variables. JitForge supports direct file-based secret resolution:
+
+```yaml
+env:
+  - name: DB_PASSWORD_FILE
+    value: /etc/secrets/postgres/password
+  - name: REDIS_PASSWORD_FILE
+    value: /etc/secrets/redis/password
+  - name: API_KEYS_FILE
+    value: /etc/secrets/auth/api-keys
+volumeMounts:
+  - name: postgres-secret-vol
+    mountPath: /etc/secrets/postgres
+    readOnly: true
+```
+
+JitForge reads the contents of the mounted secret file directly, stripping trailing whitespace and newlines, ensuring zero credential leakage into container process inspection tools (`podman inspect`, `docker inspect`, `crictl inspect`).
+
+---
+
+## 🔌 Polyglot Client SDKs & Integration
+
+JitForge provides native, zero-dependency client libraries allowing any programming language or application framework to integrate with dynamic in-memory compilation.
+
+### 1. Java Client SDK (`io.github.ervivekumrao.jitforge.client.JitForgeClient`)
+
+The official Java SDK provides a fluent, non-blocking HTTP client with zero external dependencies (built on standard `java.net.http.HttpClient` from Java 11+):
+
+```java
+import io.github.ervivekumrao.jitforge.client.JitForgeClient;
+import io.github.ervivekumrao.jitforge.client.JitForgeClient.CompileResponse;
+import io.github.ervivekumrao.jitforge.client.JitForgeClient.ExecuteResponse;
+
+// 1. Create client instance
+JitForgeClient client = JitForgeClient.builder()
+    .endpoint("http://jitforge.internal:8080")
+    .apiKey("prod-secret-token")
+    .timeout(Duration.ofSeconds(5))
+    .build();
+
+// 2. Compile Java source code dynamically
+String code = """
+    package com.service;
+    public class TaxCalculator {
+        public double calculate(double amount, double rate) {
+            return amount * (1.0 + rate);
+        }
+    }
+    """;
+
+CompileResponse response = client.compile(code, "JAVAC");
+if (response.isSuccess()) {
+    System.out.println("Compiled " + response.getClassName() + " in " + response.getCompileTimeMs() + "ms");
+    byte[] bytecode = response.getBytecodeBytes();
+}
+
+// 3. Execute remote method directly
+ExecuteResponse exec = client.execute("com.service.TaxCalculator", "calculate", "100.0", "0.08");
+System.out.println("Result: " + exec.getResult()); // "108.0"
+
+// 4. Asynchronous non-blocking invocation
+client.compileAsync(code)
+    .thenAccept(res -> System.out.println("Async compiled: " + res.getClassName()));
+
+// 5. Remote URLClassLoader integration
+URLClassLoader classLoader = client.asClassLoader();
+Class<?> loadedClass = classLoader.loadClass("com.service.TaxCalculator");
+```
+
+### 2. Spring Boot Auto-Configuration
+
+For Spring Boot applications, JitForge provides [`JitForgeConfiguration`](src/main/java/io/github/ervivekumrao/jitforge/spring/JitForgeConfiguration.java):
+
+```java
+@Configuration
+@Import(JitForgeConfiguration.class)
+public class AppConfig {
+    // Automatically binds with properties:
+    // jitforge.client.endpoint=http://jitforge:8080
+    // jitforge.client.api-key=secret-token
+    // jitforge.client.timeout-seconds=10
+}
+```
+
+Or declare the bean directly in standard Spring context:
+
+```java
+@Bean
+public JitForgeClient jitForgeClient(@Value("${jitforge.endpoint:http://localhost:8080}") String endpoint) {
+    return JitForgeConfiguration.jitForgeClient(endpoint);
+}
+```
+
+### 3. Python Client SDK (`clients/python/`)
+
+A lightweight, zero-dependency Python client using Python 3's built-in `urllib`:
+
+```bash
+# Install local package
+pip install ./clients/python
+```
+
+```python
+from jitforge import JitForgeClient
+
+client = JitForgeClient(endpoint="http://localhost:8080", api_key="secret-token")
+
+# Compile code in RAM
+code = """
+package com.demo;
+public class Formatter {
+    public static String upper(String input) { return input.toUpperCase(); }
+}
+"""
+res = client.compile(code, compiler="JANINO")
+print(f"Compiled {res.class_name} in {res.compile_time_ms}ms")
+
+# Dynamically execute method
+result = client.execute("com.demo.Formatter", "upper", ["hello world"])
+print("Execution result:", result)  # "HELLO WORLD"
+
+# Download compiled .class binary
+raw_bytes = client.get_bytecode("com.demo.Formatter")
+with open("Formatter.class", "wb") as f:
+    f.write(raw_bytes)
+```
+
+### 4. Node.js / TypeScript SDK (`clients/node/`)
+
+A modern TypeScript/JavaScript client built using native Fetch API (Node.js 18+ and modern browsers):
+
+```bash
+# Install local package
+npm install ./clients/node
+```
+
+```typescript
+import { JitForgeClient } from 'jitforge';
+
+const client = new JitForgeClient({
+  endpoint: 'http://localhost:8080',
+  apiKey: 'secret-token'
+});
+
+async function run() {
+  // 1. Compile in memory
+  const compileResult = await client.compile(`
+    package com.node;
+    public class Greeter {
+      public String greet(String name) { return "Hello, " + name + "!"; }
+    }
+  `, 'JAVAC');
+
+  console.log(`Compiled ${compileResult.className} in ${compileResult.compileTimeMs}ms`);
+
+  // 2. Dynamically execute
+  const execResult = await client.execute('com.node.Greeter', 'greet', ['TypeScript']);
+  console.log('Result:', execResult.result); // "Hello, TypeScript!"
+
+  // 3. Inspect storage tiers
+  const tiers = await client.getTiers();
+  console.log('Active storage tiers:', Object.keys(tiers));
+}
+
+run();
+```
+
+---
+
+## 📊 Cloud-Native Observability & Prometheus Metrics
+
+JitForge provides production-grade observability adhering to Kubernetes and Prometheus standards.
+
+### 1. Kubernetes Probes
+
+* **Liveness Probe (`GET /api/live` or `GET /live`)**:
+  Returns HTTP 200 `{"status": "UP"}` if the server process is alive. Used by Kubernetes kubelet to detect deadlocks.
+* **Readiness Probe (`GET /api/ready` or `GET /ready`)**:
+  Verifies that JVM memory usage is below eviction failure limits and storage tiers are functional. Returns HTTP 200 `{"status": "READY"}` or HTTP 503 `{"status": "NOT_READY"}` to pull unhealthy pods out of service load balancers.
+
+### 2. Prometheus Metrics (`GET /api/metrics`)
+
+Exposes metrics in standard Prometheus / OpenMetrics text format for automated scraping:
+
+```bash
+curl -s http://localhost:8080/api/metrics
+```
+
+**Exposed Metrics Include:**
+- `jitforge_compilations_total{status="success|failure",compiler="JAVAC|JANINO|GROOVY"}` — Compilation counter.
+- `jitforge_compilation_duration_ms_sum` / `_count` — Compilation latency summary.
+- `jitforge_executions_total{status="success|failure"}` — Dynamic execution counter.
+- `jitforge_memory_heap_used_bytes` / `jitforge_memory_heap_max_bytes` — Real-time heap consumption.
+- `jitforge_memory_heap_usage_ratio` — Ratio of heap used (0.0 to 1.0).
+- `jitforge_storage_tier_classes{tier="RAM|REDIS|FILESYSTEM|DATABASE"}` — Active bytecode class counts across all 4 tiers.
+
+---
+
+## 📖 OpenAPI 3.0 Specification
+
+An industry-standard OpenAPI 3.0 specification is provided in [`docs/openapi.yaml`](docs/openapi.yaml). It documents all requests, response schemas, headers, authentication schemes, and status codes.
+
+You can import [`docs/openapi.yaml`](docs/openapi.yaml) directly into:
+- **Swagger UI / Redoc**: Interactive API testing and visualization.
+- **Postman / Insomnia**: Automated collection import and testing.
+- **API Gateways**: Kong, Apigee, AWS API Gateway, Envoy, or Traefik for request routing and validation.
 
 ---
 
@@ -1028,21 +1319,32 @@ The project uses the **SLF4J 2.x** facade with **Logback Classic**.
 
 ```
 JitForge/
+├── .github/
+│   └── workflows/                 # CI/CD: automated test matrix, Docker publish & Maven Central release
 ├── assets/
 │   └── logo/                      # Official brand kit, vector SVGs, favicon, and hero renders
+├── clients/
+│   ├── node/                      # Node.js & TypeScript SDK (npm package, zero runtime dependencies)
+│   └── python/                    # Python 3 SDK (pip package, zero external dependencies)
 ├── deploy/
 │   ├── containers/
-│   │   ├── Dockerfile                # Multi-stage production container specification (Docker & Podman)
-│   │   └── podman-compose.yml        # Multi-container compose (service, Redis, PostgreSQL, volume)
-│   └── scripts/
-│       ├── podman-run.sh             # Podman pod automated setup and runner
-│       └── podman-stop.sh            # Podman pod cleanup script
+│   │   ├── Dockerfile             # Multi-stage production container specification (Docker & Podman)
+│   │   └── podman-compose.yml     # Multi-container compose (service, Redis, PostgreSQL, volume)
+│   ├── helm/
+│   │   └── jitforge/              # Production Kubernetes Helm chart (Ingress, HPA, ServiceMonitor)
+│   ├── kubernetes/
+│   │   └── jitforge-standalone.yaml # Standalone Kubernetes manifests (ConfigMap, Secret, PVC, Deployment)
+│   ├── scripts/
+│   │   ├── podman-run.sh          # Podman pod automated setup and runner
+│   │   └── podman-stop.sh         # Podman pod cleanup script
+│   └── jitforge.yaml              # Reference enterprise YAML configuration file
 ├── docs/
-│   └── adr/                       # Architectural Decision Records (ADR-0001 to ADR-0006)
+│   ├── adr/                       # Architectural Decision Records (ADR-0001 to ADR-0006)
+│   └── openapi.yaml               # OpenAPI 3.0 specification for API gateways and Swagger UI
 ├── gradle/
 │   ├── libs.versions.toml         # Gradle Version Catalog (centralized dependency versions)
 │   └── wrapper/                   # Gradle wrapper binaries
-├── build.gradle.kts               # Gradle build script with type-safe libs accessors
+├── build.gradle.kts               # Gradle build script with maven-publish and version catalog
 ├── settings.gradle.kts            # Foojay JDK toolchain auto-resolver
 ├── gradle.properties              # JVM & daemon performance tuning
 ├── gradlew / gradlew.bat          # Cross-platform Gradle Wrapper
@@ -1050,24 +1352,94 @@ JitForge/
     ├── main/
     │   ├── java/
     │   │   ├── Main.java          # Demo suite & REST service daemon entry point
-    │   │   └── umrao/
-    │   │       ├── compile/
-    │   │       │   ├── api/       # DynamicCompiler & CompilationResult contracts
-    │   │       │   ├── cache/     # Thread-safe SHA-256 LRU cache
-    │   │       │   ├── engine/    # InMemoryCompiler, JavaSourceParser, MemoryClassLoader, InMemoryFileManager
-    │   │       │   ├── jit/       # Janino, ByteBuddy, Javassist, Groovy, MVEL
-    │   │       │   ├── security/  # SecurityPolicy & SandboxedExecutor
-    │   │       │   ├── service/   # Microservice orchestrator (CompilerHttpService)
-    │   │       │   │   ├── config/# 12-factor configuration (CompilerServiceConfig)
-    │   │       │   │   ├── handler/# Route handlers (Compile, Execute, Bytecode, Health, Tiers)
-    │   │       │   │   └── util/  # Standardized HTTP/JSON responder (HttpJsonResponder)
-    │   │       │   └── store/     # TieredBytecodeRegistry, RedisBytecodeStore, FileSystemBytecodeStore, DatabaseBytecodeStore
-    │   │       └── std/           # Standard helper and legacy logging utilities
+    │   │   └── io/github/ervivekumrao/jitforge/
+    │   │       ├── api/           # DynamicCompiler, CompilationResult & CompilationCache contracts
+    │   │       ├── cache/         # Thread-safe SHA-256 LRU cache
+    │   │       ├── client/        # Zero-dependency Java Client SDK (JitForgeClient)
+    │   │       ├── engine/        # InMemoryCompiler, MemoryClassLoader, InMemoryFileManager
+    │   │       ├── hash/          # Centralized cryptographic hashing utility (Hashing, HashAlgorithm)
+    │   │       ├── jit/           # Janino, ByteBuddy, Javassist, Groovy, MVEL
+    │   │       ├── security/      # SecurityPolicy & SandboxedExecutor
+    │   │       ├── service/       # Microservice orchestrator (CompilerHttpService)
+    │   │       │   ├── config/    # Multi-tier config engine (YAML, properties, .env, K8s secrets)
+    │   │       │   ├── handler/   # Handlers (Compile, Execute, Bytecode, Health, Tiers, Live, Ready, Metrics, SecurityFilter)
+    │   │       │   ├── metrics/   # OpenMetrics Prometheus instrumentation (JitForgeMetrics)
+    │   │       │   └── util/      # Standardized HTTP/JSON responder (HttpJsonResponder)
+    │   │       ├── spring/        # Spring Boot auto-configuration helper (JitForgeConfiguration)
+    │   │       ├── store/         # TieredBytecodeRegistry, RedisBytecodeStore, FileSystemBytecodeStore, DatabaseBytecodeStore
+    │   │       ├── syntax/        # Zero-dependency JavaSourceParser (comments, strings, text blocks)
+    │   │       └── std/           # Standard helper and dynamic code interfaces
     │   └── resources/
     │       ├── JavaCode.txt       # Demo source template
     │       └── logback.xml        # Logging configuration
-    └── test/java/                 # 85 JUnit 5 tests (unit, security, HTTP REST, tiered stores, stress)
+    └── test/java/                 # 140 JUnit 5 tests (unit, security, HTTP REST, tiered stores, chaos, and hashing fitness)
 ```
+
+---
+
+## 🔒 Centralized Hashing Architecture & Build Pipeline Governance
+
+JitForge enforces a strict project-wide architectural standard for all cryptographic and caching digests through the leaf package `io.github.ervivekumrao.jitforge.hash`.
+
+### 1. Centralized & Algorithm-Agnostic Hashing API (`io.github.ervivekumrao.jitforge.hash.Hashing`)
+
+Direct usage of `java.security.MessageDigest` or bespoke byte-to-hex conversion is strictly centralized into [`Hashing`](src/main/java/io/github/ervivekumrao/jitforge/hash/Hashing.java).
+
+To prevent coupling callers to a specific hash bit-length (such as SHA-256), `Hashing` provides **algorithm-agnostic** methods. If you decide to upgrade from SHA-256 to SHA-512, **zero caller files need to be changed**:
+
+```java
+import io.github.ervivekumrao.jitforge.hash.Hashing;
+import io.github.ervivekumrao.jitforge.hash.HashAlgorithm;
+
+// 1. Algorithm-Agnostic Hashing (Uses active default algorithm - SHA-256 by default)
+String hash = Hashing.hash("package com.example; public class Greeter {}");
+
+// 2. Algorithm-Agnostic Composite Caching Key (Protected against delimiter collision)
+// Calls LruCompilationCache.computeKey or Hashing.hashComposite directly:
+String cacheKey = Hashing.hashComposite(className, sourceCode);
+
+// 3. Algorithm-Agnostic Multi-Segment Delimited Key
+String token = Hashing.hashMulti(":", tenantId, className, sourceCode);
+
+// 4. Constant-Time Digest Verification (Side-Channel Timing Attack Prevention)
+boolean valid = Hashing.isEqualHex(calculatedHash, expectedHash);
+boolean bytesMatch = Hashing.isEqual(digestA, digestB);
+
+// 5. Zero-Code Migration to SHA-512:
+// - Via Environment Variable: JITFORGE_HASH_ALGORITHM=SHA-512
+// - Via JVM Property:        -Djitforge.hash.algorithm=SHA-512
+// - Programmatically:        Hashing.setDefaultAlgorithm(HashAlgorithm.SHA_512);
+// All callers above immediately produce 128-char SHA-512 digests without changing code!
+
+// 6. Explicit Algorithm Pinning (Optional, when 256 or 512 bits is strictly required)
+String sha256 = Hashing.sha256(content);
+String sha512 = Hashing.sha512(content);
+String sha3 = Hashing.hashHex(HashAlgorithm.SHA_384, contentBytes);
+```
+
+### 2. Architectural Rule: Zero Raw Hashing Outside Central Package
+
+To prevent cryptographic drift, vulnerable algorithms (e.g. MD5/SHA-1), timing side-channels, and delimiter injection bugs:
+
+> [!IMPORTANT]
+> **Architectural Rule**: Direct use of `java.security.MessageDigest` or raw hashing in any code file outside `io.github.ervivekumrao.jitforge.hash.*` is strictly prohibited. All hashing operations across caching, stores, engines, and services must route exclusively through `io.github.ervivekumrao.jitforge.hash.Hashing`.
+
+### 3. Automated Build & CI/CD Pipeline Enforcement
+
+This rule is enforced automatically on every build through both Gradle and JUnit fitness functions:
+
+* **Gradle Task (`verifyCentralizedHashing`)**: Wired directly into `./gradlew test` and `./gradlew check`. If any file in `src/main/java/` outside `io/github/ervivekumrao/jitforge/hash/` references `MessageDigest` or raw hashing, the build fails immediately:
+  ```
+  ================================================================================
+  BUILD VIOLATION: ARCHITECTURAL FITNESS RULE BREACHED
+  Direct use of java.security.MessageDigest or raw hashing is strictly prohibited.
+  All hashing must use the centralized utility: io.github.ervivekumrao.jitforge.hash.Hashing
+  
+  Found 1 violation(s):
+    - /path/to/MyFile.java: Direct use of java.security.MessageDigest is forbidden. Use io.github.ervivekumrao.jitforge.hash.Hashing
+  ================================================================================
+  ```
+* **JUnit Fitness Test (`RawHashingCheckTest`)**: Scans all compiled source directories during standard test runs and asserts compliance.
 
 ---
 
@@ -1083,6 +1455,7 @@ JitForge maintains formal Architectural Decision Records in [`docs/adr/`](docs/a
 | **[ADR-0004](docs/adr/0004-configurable-tier-resolution-order.md)** | Configurable Tier Resolution Order (Redis vs. Filesystem Priority) | **Accepted** | 2026-11-12 |
 | **[ADR-0005](docs/adr/0005-defense-in-depth-sandboxing-and-metaspace-limits.md)** | Defense-in-Depth Sandboxing, Unicode Normalization & Metaspace Bounds | **Accepted** | 2026-11-12 |
 | **[ADR-0006](docs/adr/0006-memory-aware-eviction-and-enterprise-configuration.md)** | Memory-Aware Eviction & Enterprise 12-Factor Configuration | **Accepted** | 2026-11-12 |
+| **[ADR-0007](docs/adr/0007-centralized-hashing-utility-and-pipeline-enforcement.md)** | Centralized Hashing Utility & Build Pipeline Enforcement | **Accepted** | 2026-11-12 |
 
 ---
 

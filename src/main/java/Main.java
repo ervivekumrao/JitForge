@@ -17,17 +17,17 @@
  */
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import umrao.compile.OnTheFlyCompiler;
-import umrao.compile.api.CompilationResult;
-import umrao.compile.api.DynamicCompiler;
-import umrao.compile.engine.InMemoryCompiler;
-import umrao.compile.jit.JitCompilationBenchmark;
-import umrao.compile.security.SecurityPolicy;
-import umrao.compile.security.SecurityViolationException;
-import umrao.compile.service.CompilerHttpService;
-import umrao.compile.store.DatabaseBytecodeStore;
-import umrao.compile.store.FileSystemBytecodeStore;
-import umrao.compile.store.RedisBytecodeStore;
+import io.github.ervivekumrao.jitforge.OnTheFlyCompiler;
+import io.github.ervivekumrao.jitforge.api.CompilationResult;
+import io.github.ervivekumrao.jitforge.api.DynamicCompiler;
+import io.github.ervivekumrao.jitforge.engine.InMemoryCompiler;
+import io.github.ervivekumrao.jitforge.jit.JitCompilationBenchmark;
+import io.github.ervivekumrao.jitforge.security.SecurityPolicy;
+import io.github.ervivekumrao.jitforge.security.SecurityViolationException;
+import io.github.ervivekumrao.jitforge.service.CompilerHttpService;
+import io.github.ervivekumrao.jitforge.store.DatabaseBytecodeStore;
+import io.github.ervivekumrao.jitforge.store.FileSystemBytecodeStore;
+import io.github.ervivekumrao.jitforge.store.RedisBytecodeStore;
 
 import java.nio.file.Path;
 
@@ -52,6 +52,12 @@ public class Main {
                 if ("--server".equalsIgnoreCase(arg) || "-s".equalsIgnoreCase(arg)) {
                     isServerMode = true;
                     break;
+                } else if ("--help".equalsIgnoreCase(arg) || "-h".equalsIgnoreCase(arg)) {
+                    printHelp();
+                    return;
+                } else if ("--version".equalsIgnoreCase(arg) || "-v".equalsIgnoreCase(arg)) {
+                    System.out.println("JitForge version 1.0.0");
+                    return;
                 }
             }
         }
@@ -60,25 +66,45 @@ public class Main {
         }
 
         if (isServerMode) {
-            startServiceDaemon();
+            startServiceDaemon(args);
             return;
         }
 
         runSuiteDemo(args);
     }
 
-    private static void startServiceDaemon() {
+    public static void printHelp() {
+        System.out.println("JitForge - Enterprise In-Memory Java Runtime Compilation Microservice");
+        System.out.println("Usage: java -jar jitforge.jar [OPTIONS]");
+        System.out.println("  -s, --server          Run as daemon REST microservice");
+        System.out.println("  -p, --port <port>     Set HTTP server port (default: 8080)");
+        System.out.println("  -h, --help            Show this help message");
+        System.out.println("  -v, --version         Display version");
+    }
+
+    private static void startServiceDaemon(String[] args) {
         System.out.println("================================================================================");
         System.out.println("        STARTING JITFORGE RUNTIME COMPILATION & TIERED STORAGE SERVICE         ");
         System.out.println("================================================================================");
 
         try {
-            CompilerHttpService service = CompilerHttpService.fromEnvironment();
+            io.github.ervivekumrao.jitforge.service.config.CompilerServiceConfig config =
+                    io.github.ervivekumrao.jitforge.service.config.CompilerServiceConfig.fromArgs(args);
+            CompilerHttpService service = CompilerHttpService.fromConfig(config);
             service.start();
 
             System.out.printf("JitForge service is actively listening on HTTP port: %d%n", service.getPort());
+            if (config.configFilePath() != null) {
+                System.out.printf("Config file active: %s%n", config.configFilePath().toAbsolutePath());
+            }
+            System.out.printf("Security Auth: %s | Prometheus Metrics: %s%n",
+                    config.authEnabled() ? "ENABLED" : "DISABLED",
+                    config.metricsEnabled() ? "ENABLED" : "DISABLED");
             System.out.println("Endpoints available:");
             System.out.println("  - GET  /api/health   : Health & Uptime status");
+            System.out.println("  - GET  /api/live     : Kubernetes Liveness Probe");
+            System.out.println("  - GET  /api/ready    : Kubernetes Readiness Probe");
+            System.out.println("  - GET  /api/metrics  : Prometheus / OpenMetrics scrape target");
             System.out.println("  - GET  /api/tiers    : Multi-tier storage hierarchy status");
             System.out.println("  - POST /api/compile  : Compile standalone Java code & persist across tiers");
             System.out.println("  - POST /api/execute  : Dynamically invoke compiled classes");
@@ -99,7 +125,7 @@ public class Main {
         }
     }
 
-    private static void runSuiteDemo(String[] args) {
+    public static void runSuiteDemo(String[] args) {
         System.out.println("================================================================================");
         System.out.println("             JITFORGE ENTERPRISE RUNTIME COMPILATION & JIT SUITE               ");
         System.out.println("================================================================================");
@@ -109,7 +135,7 @@ public class Main {
         // 1. Standalone Class Compilation: takes ONLY source code input
         System.out.println("\n--- [1] Standalone Class Compilation (Input: Only Source Code, Zero Interface Dependency) ---");
         String standaloneCalculatorCode = """
-                package umrao.demo;
+                package io.github.ervivekumrao.jitforge.demo;
 
                 public class DynamicCalculator {
                     public int multiply(int a, int b) {
@@ -138,7 +164,7 @@ public class Main {
         System.out.println("\n--- [2] Dependency Resolution: Picking Dependencies from Previously Compiled Classes ---");
 
         String orderModelCode = """
-                package umrao.demo.model;
+                package io.github.ervivekumrao.jitforge.demo.model;
 
                 public class Order {
                     private final String orderId;
@@ -153,14 +179,14 @@ public class Main {
                     public double getAmount() { return amount; }
                 }
                 """;
-        System.out.println("Compiling dependent model: umrao.demo.model.Order (only source code provided)...");
+        System.out.println("Compiling dependent model: io.github.ervivekumrao.jitforge.demo.model.Order (only source code provided)...");
         CompilationResult<Object> orderResult = compiler.compile(orderModelCode);
         System.out.println(">> Order class compiled successfully into memory.");
 
         String orderServiceCode = """
-                package umrao.demo.service;
+                package io.github.ervivekumrao.jitforge.demo.service;
 
-                import umrao.demo.model.Order;
+                import io.github.ervivekumrao.jitforge.demo.model.Order;
 
                 public class OrderService {
                     public String processOrder(Order order) {
@@ -170,7 +196,7 @@ public class Main {
                     }
                 }
                 """;
-        System.out.println("Compiling service: umrao.demo.service.OrderService (depends on previously compiled Order)...");
+        System.out.println("Compiling service: io.github.ervivekumrao.jitforge.demo.service.OrderService (depends on previously compiled Order)...");
         CompilationResult<Object> serviceResult = compiler.compile(orderServiceCode);
         System.out.println(">> OrderService compiled successfully by resolving Order from in-memory bytecode repository!");
 
@@ -189,7 +215,7 @@ public class Main {
                 .build();
 
         String auditLogModel = """
-                package umrao.telemetry;
+                package io.github.ervivekumrao.jitforge.telemetry;
                 public class AuditRecord {
                     private final String event;
                     public AuditRecord(String event) { this.event = event; }
@@ -211,7 +237,7 @@ public class Main {
         System.out.println("\n--- [5] Security Sandboxing & Threat Mitigation ---");
         DynamicCompiler secureCompiler = new InMemoryCompiler(SecurityPolicy.strict(), null, null);
         String maliciousPayload = """
-                package umrao.untrusted;
+                package io.github.ervivekumrao.jitforge.untrusted;
 
                 public class MaliciousScript {
                     public void execute() {
