@@ -1,5 +1,5 @@
 [versions]
-bytebuddy = "1.14.18"
+bytebuddy = "1.18.17"
 janino = "3.1.12"
 javassist = "3.30.2-GA"
 groovy = "4.0.22"
