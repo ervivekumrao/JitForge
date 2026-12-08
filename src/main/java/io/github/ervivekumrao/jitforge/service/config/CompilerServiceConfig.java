@@ -19,6 +19,7 @@ package io.github.ervivekumrao.jitforge.service.config;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import io.github.ervivekumrao.jitforge.security.ExecutionIsolationMode;
 import io.github.ervivekumrao.jitforge.store.TierResolutionOrder;
 
 import java.io.File;
@@ -67,7 +68,9 @@ public record CompilerServiceConfig(
         Set<String> apiKeys,
         String corsAllowedOrigins,
         boolean metricsEnabled,
-        Path configFilePath
+        Path configFilePath,
+        ExecutionIsolationMode executionIsolation,
+        int subprocessMaxHeapMb
 ) {
 
     private static final Logger log = LoggerFactory.getLogger(CompilerServiceConfig.class);
@@ -90,6 +93,8 @@ public record CompilerServiceConfig(
     public static final int DEFAULT_EXECUTION_TIMEOUT_SECONDS = 10;
     public static final int DEFAULT_MAX_SOURCE_LENGTH_BYTES = 10 * 1024 * 1024;
     public static final String DEFAULT_CORS_ALLOWED_ORIGINS = "*";
+    public static final ExecutionIsolationMode DEFAULT_EXECUTION_ISOLATION = ExecutionIsolationMode.THREAD;
+    public static final int DEFAULT_SUBPROCESS_MAX_HEAP_MB = 128;
 
     public CompilerServiceConfig(
             int port,
@@ -161,7 +166,51 @@ public record CompilerServiceConfig(
                 tierResolutionOrder, maxInMemoryEntries, memoryAwareEvictionEnabled,
                 memoryThresholdPercent, memoryEvictionBatchSize, compilationCacheCapacity,
                 executionTimeoutSeconds, maxSourceLengthBytes, null, false,
-                Collections.emptySet(), DEFAULT_CORS_ALLOWED_ORIGINS, true, null);
+                Collections.emptySet(), DEFAULT_CORS_ALLOWED_ORIGINS, true, null,
+                DEFAULT_EXECUTION_ISOLATION, DEFAULT_SUBPROCESS_MAX_HEAP_MB);
+    }
+
+    public CompilerServiceConfig(
+            int port,
+            Path storageDir,
+            String redisHost,
+            int redisPort,
+            String redisPassword,
+            String redisKeyPrefix,
+            int redisDbIndex,
+            long redisKeyTtlSeconds,
+            int redisPoolMaxTotal,
+            int redisPoolMaxIdle,
+            int redisPoolMinIdle,
+            int redisTimeoutMs,
+            boolean redisSsl,
+            String dbUrl,
+            String dbUser,
+            String dbPassword,
+            boolean sandboxEnabled,
+            TierResolutionOrder tierResolutionOrder,
+            int maxInMemoryEntries,
+            boolean memoryAwareEvictionEnabled,
+            double memoryThresholdPercent,
+            int memoryEvictionBatchSize,
+            int compilationCacheCapacity,
+            int executionTimeoutSeconds,
+            int maxSourceLengthBytes,
+            Path extraClasspathDir,
+            boolean authEnabled,
+            Set<String> apiKeys,
+            String corsAllowedOrigins,
+            boolean metricsEnabled,
+            Path configFilePath
+    ) {
+        this(port, storageDir, redisHost, redisPort, redisPassword, redisKeyPrefix, redisDbIndex,
+                redisKeyTtlSeconds, redisPoolMaxTotal, redisPoolMaxIdle, redisPoolMinIdle,
+                redisTimeoutMs, redisSsl, dbUrl, dbUser, dbPassword, sandboxEnabled,
+                tierResolutionOrder, maxInMemoryEntries, memoryAwareEvictionEnabled,
+                memoryThresholdPercent, memoryEvictionBatchSize, compilationCacheCapacity,
+                executionTimeoutSeconds, maxSourceLengthBytes, extraClasspathDir, authEnabled,
+                apiKeys, corsAllowedOrigins, metricsEnabled, configFilePath,
+                DEFAULT_EXECUTION_ISOLATION, DEFAULT_SUBPROCESS_MAX_HEAP_MB);
     }
 
     public static Path resolveDefaultStorageDir() {
@@ -264,6 +313,10 @@ public record CompilerServiceConfig(
 
         String corsAllowedOrigins = getPropString("CORS_ALLOWED_ORIGINS", fileProps, overrides, DEFAULT_CORS_ALLOWED_ORIGINS);
         boolean metricsEnabled = getPropBoolean("METRICS_ENABLED", fileProps, overrides, true);
+        ExecutionIsolationMode executionIsolation = ExecutionIsolationMode.fromString(
+                getPropString("EXECUTION_ISOLATION", fileProps, overrides, DEFAULT_EXECUTION_ISOLATION.name())
+        );
+        int subprocessMaxHeapMb = getPropInt("SUBPROCESS_MAX_HEAP_MB", fileProps, overrides, DEFAULT_SUBPROCESS_MAX_HEAP_MB);
 
         return new CompilerServiceConfig(
                 port,
@@ -296,7 +349,9 @@ public record CompilerServiceConfig(
                 Collections.unmodifiableSet(apiKeys),
                 corsAllowedOrigins,
                 metricsEnabled,
-                resolvedConfigFile
+                resolvedConfigFile,
+                executionIsolation,
+                subprocessMaxHeapMb
         );
     }
 
@@ -487,6 +542,8 @@ public record CompilerServiceConfig(
         private String corsAllowedOrigins = DEFAULT_CORS_ALLOWED_ORIGINS;
         private boolean metricsEnabled = true;
         private Path configFilePath;
+        private ExecutionIsolationMode executionIsolation = DEFAULT_EXECUTION_ISOLATION;
+        private int subprocessMaxHeapMb = DEFAULT_SUBPROCESS_MAX_HEAP_MB;
 
         public Builder port(int port) {
             this.port = port;
@@ -626,6 +683,16 @@ public record CompilerServiceConfig(
             return this;
         }
 
+        public Builder executionIsolation(ExecutionIsolationMode executionIsolation) {
+            this.executionIsolation = executionIsolation != null ? executionIsolation : DEFAULT_EXECUTION_ISOLATION;
+            return this;
+        }
+
+        public Builder subprocessMaxHeapMb(int subprocessMaxHeapMb) {
+            this.subprocessMaxHeapMb = subprocessMaxHeapMb;
+            return this;
+        }
+
         public CompilerServiceConfig build() {
             return new CompilerServiceConfig(
                     port, storageDir, redisHost, redisPort, redisPassword,
@@ -642,7 +709,9 @@ public record CompilerServiceConfig(
                     Collections.unmodifiableSet(apiKeys),
                     corsAllowedOrigins,
                     metricsEnabled,
-                    configFilePath
+                    configFilePath,
+                    executionIsolation,
+                    subprocessMaxHeapMb
             );
         }
     }

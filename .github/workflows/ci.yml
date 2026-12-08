@@ -112,3 +112,16 @@ jobs:
         run: |
           helm lint deploy/helm/jitforge
           helm template jitforge deploy/helm/jitforge > /dev/null
+
+  dependency-review:
+    name: Dependency Review (PRs)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Dependency Review
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high

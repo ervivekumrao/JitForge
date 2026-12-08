@@ -31,6 +31,9 @@ import io.github.ervivekumrao.jitforge.api.CompilationCache;
 import io.github.ervivekumrao.jitforge.hash.Hashing;
 import io.github.ervivekumrao.jitforge.jit.GroovyJitCompiler;
 import io.github.ervivekumrao.jitforge.jit.JaninoJitCompiler;
+import io.github.ervivekumrao.jitforge.security.BytecodeSecurityValidator;
+import io.github.ervivekumrao.jitforge.security.CodeSecurityValidator;
+import io.github.ervivekumrao.jitforge.security.SecurityPolicy;
 import io.github.ervivekumrao.jitforge.security.SecurityViolationException;
 import io.github.ervivekumrao.jitforge.service.util.HttpJsonResponder;
 import io.github.ervivekumrao.jitforge.syntax.JavaSourceParser;
@@ -58,15 +61,25 @@ public class CompileHandler implements HttpHandler {
     private final DynamicCompiler compiler;
     private final JaninoJitCompiler janinoCompiler;
     private final GroovyJitCompiler groovyCompiler;
+    private final BytecodeSecurityValidator bytecodeValidator;
 
     public CompileHandler(DynamicCompiler compiler) {
-        this(compiler, new JaninoJitCompiler(), new GroovyJitCompiler());
+        this(compiler, new JaninoJitCompiler(), new GroovyJitCompiler(extractPolicy(compiler)));
     }
 
     public CompileHandler(DynamicCompiler compiler, JaninoJitCompiler janinoCompiler, GroovyJitCompiler groovyCompiler) {
         this.compiler = compiler;
         this.janinoCompiler = janinoCompiler != null ? janinoCompiler : new JaninoJitCompiler();
-        this.groovyCompiler = groovyCompiler != null ? groovyCompiler : new GroovyJitCompiler();
+        SecurityPolicy policy = extractPolicy(compiler);
+        this.groovyCompiler = groovyCompiler != null ? groovyCompiler : new GroovyJitCompiler(policy);
+        this.bytecodeValidator = new BytecodeSecurityValidator(policy);
+    }
+
+    private static SecurityPolicy extractPolicy(DynamicCompiler compiler) {
+        if (compiler != null && compiler.getSecurityValidator() instanceof CodeSecurityValidator csv) {
+            return csv.getPolicy();
+        }
+        return SecurityPolicy.permissive();
     }
 
     @Override
@@ -204,6 +217,7 @@ public class CompileHandler implements HttpHandler {
             }
 
             Map<String, byte[]> bytecodes = janinoCompiler.compileToBytecodes(className, sourceCode);
+            bytecodeValidator.validateAll(bytecodes);
             for (Map.Entry<String, byte[]> entry : bytecodes.entrySet()) {
                 compiler.registerCompiledClass(entry.getKey(), entry.getValue());
             }
@@ -283,6 +297,7 @@ public class CompileHandler implements HttpHandler {
             }
 
             Map<String, byte[]> bytecodes = groovyCompiler.compileToBytecodes(className, sourceCode);
+            bytecodeValidator.validateAll(bytecodes);
             for (Map.Entry<String, byte[]> entry : bytecodes.entrySet()) {
                 compiler.registerCompiledClass(entry.getKey(), entry.getValue());
             }

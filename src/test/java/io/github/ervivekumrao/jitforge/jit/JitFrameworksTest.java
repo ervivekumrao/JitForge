@@ -152,6 +152,38 @@ public class JaninoTest implements Message {
     }
 
     @Test
+    @DisplayName("Groovy: Should block unsafe AST constructs when SecurityPolicy.strict() is active")
+    void testGroovyStrictSandbox() {
+        GroovyJitCompiler sandboxedGroovy = new GroovyJitCompiler(io.github.ervivekumrao.jitforge.security.SecurityPolicy.strict());
+
+        // Safe @CompileStatic script succeeds
+        String safeScript = """
+                package io.github.ervivekumrao.jitforge.generated
+                import groovy.transform.CompileStatic
+                @CompileStatic
+                class SafeGroovyCalc {
+                    int add(int a, int b) { return a + b }
+                }
+                """;
+        assertThat(sandboxedGroovy.compileToBytecodes("io.github.ervivekumrao.jitforge.generated.SafeGroovyCalc", safeScript))
+                .containsKey("io.github.ervivekumrao.jitforge.generated.SafeGroovyCalc");
+
+        // Unsafe shell execute shortcut is rejected at AST phase
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        sandboxedGroovy.compileToBytecodes("BadGroovyExec", "class BadGroovyExec { def run() { 'whoami'.execute() } }"))
+                .isInstanceOf(io.github.ervivekumrao.jitforge.security.SecurityViolationException.class);
+
+        // Unsafe Eval / ProcessBuilder / System.exit rejected
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        sandboxedGroovy.compileToBytecodes("BadGroovyEval", "class BadGroovyEval { def run() { groovy.util.Eval.me('1+1') } }"))
+                .isInstanceOf(io.github.ervivekumrao.jitforge.security.SecurityViolationException.class);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        sandboxedGroovy.compileToBytecodes("BadGroovySysExit", "class BadGroovySysExit { def run() { System.exit(0) } }"))
+                .isInstanceOf(io.github.ervivekumrao.jitforge.security.SecurityViolationException.class);
+    }
+
+    @Test
     @DisplayName("JitEngineType: Should expose descriptive metadata for each supported runtime engine")
     void testJitEngineTypeMetadata() {
         for (JitEngineType type : JitEngineType.values()) {

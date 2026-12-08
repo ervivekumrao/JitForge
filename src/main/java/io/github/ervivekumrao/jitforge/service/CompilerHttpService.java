@@ -26,6 +26,7 @@ import io.github.ervivekumrao.jitforge.api.DynamicCompiler;
 import io.github.ervivekumrao.jitforge.engine.InMemoryCompiler;
 import io.github.ervivekumrao.jitforge.security.SandboxedExecutor;
 import io.github.ervivekumrao.jitforge.security.SecurityPolicy;
+import io.github.ervivekumrao.jitforge.security.SubprocessExecutor;
 import io.github.ervivekumrao.jitforge.service.config.CompilerServiceConfig;
 import io.github.ervivekumrao.jitforge.service.handler.*;
 import io.github.ervivekumrao.jitforge.store.BytecodeRegistry;
@@ -229,7 +230,13 @@ public class CompilerHttpService {
             // Register Core Business REST API endpoints
             registerContext("/api/tiers", new TiersStatusHandler(registry), securityFilter);
             registerContext("/api/compile", new CompileHandler(compiler), securityFilter);
-            registerContext("/api/execute", new ExecuteHandler(compiler, registry, sandboxedExecutor), securityFilter);
+            SubprocessExecutor subprocessExecutor = new SubprocessExecutor(
+                    java.time.Duration.ofSeconds(config.executionTimeoutSeconds()),
+                    config.subprocessMaxHeapMb()
+            );
+            registerContext("/api/execute", new ExecuteHandler(
+                    compiler, registry, sandboxedExecutor, config.executionIsolation(), subprocessExecutor
+            ), securityFilter);
             registerContext("/api/bytecode", new BytecodeHandler(compiler, registry), securityFilter);
             registerContext("/api/classes", new BytecodeHandler(compiler, registry), securityFilter);
 

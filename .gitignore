@@ -18,8 +18,14 @@
 # Gradle Build Outputs & Caches
 .gradle/
 build/
+local.properties
 .gradletasknamecache
 !gradle/wrapper/gradle-wrapper.properties
+
+# Local Machine Overrides & Scratch Files
+*.local
+*.local.*
+.local/
 
 # Maven Build Outputs
 target/

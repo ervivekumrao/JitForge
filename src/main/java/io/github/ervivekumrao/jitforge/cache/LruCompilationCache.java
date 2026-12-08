@@ -29,6 +29,7 @@ import java.util.Optional;
  *
  * @author Vivek Umrao
  */
+@SuppressWarnings("removal")
 public class LruCompilationCache implements io.github.ervivekumrao.jitforge.api.CompilationCache, io.github.ervivekumrao.jitforge.cache.CompilationCache {
 
     private final int capacity;

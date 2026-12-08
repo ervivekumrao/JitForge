@@ -23,7 +23,7 @@ import org.codehaus.commons.compiler.util.resource.StringResource;
 import org.codehaus.janino.Compiler;
 import org.codehaus.janino.ExpressionEvaluator;
 import org.codehaus.janino.SimpleCompiler;
-import io.github.ervivekumrao.jitforge.engine.JavaSourceParser;
+import io.github.ervivekumrao.jitforge.syntax.JavaSourceParser;
 
 import java.util.HashMap;
 import java.util.Map;

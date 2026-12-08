@@ -73,12 +73,16 @@ class JitForgeClient {
     return res.json();
   }
 
-  async execute(className, methodName, args = []) {
+  async execute(className, methodName, args = [], paramTypes = undefined) {
     const strArgs = args.map((a) => String(a));
+    const payload = { className, methodName, args: strArgs };
+    if (Array.isArray(paramTypes) && paramTypes.length > 0) {
+      payload.paramTypes = paramTypes;
+    }
     const res = await fetch(`${this.endpoint}/api/execute`, {
       method: "POST",
       headers: this.headers(),
-      body: JSON.stringify({ className, methodName, args: strArgs }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(this.timeoutMs),
     });
     if (!res.ok) {

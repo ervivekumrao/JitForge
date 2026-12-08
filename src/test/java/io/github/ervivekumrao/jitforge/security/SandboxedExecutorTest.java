@@ -121,4 +121,52 @@ class SandboxedExecutorTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("invalid argument in dynamic code");
     }
+
+    @Test
+    @DisplayName("SubprocessExecutor should isolate environment, execute dynamic bytecode, and enforce timeout")
+    void testSubprocessExecutorIsolationAndTimeout() throws Exception {
+        io.github.ervivekumrao.jitforge.engine.InMemoryCompiler compiler =
+                new io.github.ervivekumrao.jitforge.engine.InMemoryCompiler(SecurityPolicy.strict(), null, null);
+        String code = """
+                package io.github.ervivekumrao.jitforge.generated;
+                public class ChildTask {
+                    public String greet(String name) {
+                        System.out.println("noiseline");
+                        return "hello-" + name + "-hasJavaHome:" + (System.getenv("JAVA_HOME") != null) + "-envCount:" + System.getenv().size();
+                    }
+                    public void spinForever() {
+                        while (true) {
+                            Thread.onSpinWait();
+                        }
+                    }
+                }
+                """;
+        var compiled = compiler.compile("io.github.ervivekumrao.jitforge.generated.ChildTask", code, Object.class);
+        byte[] bytes = compiler.getCompiledBytecode(compiled.getCompiledClass().getName());
+
+        SubprocessExecutor subprocessExecutor = new SubprocessExecutor(Duration.ofSeconds(10), 64);
+        String output = subprocessExecutor.execute(
+                "io.github.ervivekumrao.jitforge.generated.ChildTask",
+                "greet",
+                new Class<?>[]{String.class},
+                java.util.List.of("jitforge"),
+                java.util.Map.of("io.github.ervivekumrao.jitforge.generated.ChildTask", bytes),
+                java.util.Collections.emptyList()
+        );
+        assertThat(output).startsWith("hello-jitforge-hasJavaHome:false-envCount:");
+
+        // Enforce forced subprocess kill on timeout
+        assertThatThrownBy(() -> subprocessExecutor.execute(
+                "io.github.ervivekumrao.jitforge.generated.ChildTask",
+                "spinForever",
+                new Class<?>[0],
+                java.util.Collections.emptyList(),
+                java.util.Map.of("io.github.ervivekumrao.jitforge.generated.ChildTask", bytes),
+                java.util.Collections.emptyList(),
+                Duration.ofMillis(300)
+        ))
+                .isInstanceOf(SecurityViolationException.class)
+                .satisfies(e -> assertThat(((SecurityViolationException) e).getViolationRule())
+                        .isEqualTo("EXECUTION_TIMEOUT"));
+    }
 }

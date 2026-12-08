@@ -1,0 +1,17 @@
+{{- if .Values.storage.filesystem.persistence.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "jitforge.fullname" . }}-pvc
+  labels:
+    {{- include "jitforge.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - {{ .Values.storage.filesystem.persistence.accessMode | quote }}
+  {{- if .Values.storage.filesystem.persistence.storageClass }}
+  storageClassName: {{ .Values.storage.filesystem.persistence.storageClass | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.storage.filesystem.persistence.size | quote }}
+{{- end }}

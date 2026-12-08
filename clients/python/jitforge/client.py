@@ -82,12 +82,21 @@ class JitForgeClient:
             error_body = e.read().decode("utf-8")
             raise CompilationError(f"HTTP {e.code}: {error_body}") from e
 
-    def execute(self, class_name: str, method_name: str, args: Optional[List[Any]] = None) -> Any:
+    def execute(
+        self,
+        class_name: str,
+        method_name: str,
+        args: Optional[List[Any]] = None,
+        param_types: Optional[List[str]] = None,
+    ) -> Any:
         """
         Executes a method dynamically on the compiled class.
         """
         str_args = [str(a) for a in (args or [])]
-        payload = json.dumps({"className": class_name, "methodName": method_name, "args": str_args}).encode("utf-8")
+        body: Dict[str, Any] = {"className": class_name, "methodName": method_name, "args": str_args}
+        if param_types:
+            body["paramTypes"] = list(param_types)
+        payload = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(f"{self.endpoint}/api/execute", data=payload, headers=self._headers(), method="POST")
 
         try:

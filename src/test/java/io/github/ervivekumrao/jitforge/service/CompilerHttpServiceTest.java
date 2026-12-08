@@ -630,6 +630,100 @@ public class MathWorker {
         }
     }
 
+    @Test
+    @DisplayName("ExecuteHandler supports explicit paramTypes disambiguation and rejects mismatched paramTypes length")
+    void shouldSupportExplicitParamTypesDisambiguation() throws Exception {
+        String source = """
+                package com.test.paramtypes;
+                public class Converter {
+                    public static String format(int v) { return "int:" + v; }
+                    public static String format(double v) { return "double:" + v; }
+                    public static String format(String v) { return "string:" + v; }
+                }
+                """;
+        HttpRequest compileReq = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/compile"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"sourceCode\":" + quoteJson(source) + "}"))
+                .build();
+        assertThat(client.send(compileReq, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+
+        // Request "21" explicitly as String overload via paramTypes
+        HttpRequest strReq = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/execute"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"className\":\"com.test.paramtypes.Converter\",\"methodName\":\"format\",\"args\":[\"21\"],\"paramTypes\":[\"java.lang.String\"]}"))
+                .build();
+        HttpResponse<String> strResp = client.send(strReq, HttpResponse.BodyHandlers.ofString());
+        assertThat(strResp.statusCode()).isEqualTo(200);
+        assertThat(strResp.body()).contains("\"result\":\"string:21\"");
+
+        // Request "21" explicitly as double overload via paramTypes
+        HttpRequest dblReq = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/execute"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"className\":\"com.test.paramtypes.Converter\",\"methodName\":\"format\",\"args\":[\"21\"],\"paramTypes\":[\"double\"]}"))
+                .build();
+        HttpResponse<String> dblResp = client.send(dblReq, HttpResponse.BodyHandlers.ofString());
+        assertThat(dblResp.statusCode()).isEqualTo(200);
+        assertThat(dblResp.body()).contains("\"result\":\"double:21.0\"");
+
+        // Mismatched paramTypes length -> 400
+        HttpRequest badLenReq = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/execute"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                        "{\"className\":\"com.test.paramtypes.Converter\",\"methodName\":\"format\",\"args\":[\"21\"],\"paramTypes\":[\"int\",\"int\"]}"))
+                .build();
+        HttpResponse<String> badLenResp = client.send(badLenReq, HttpResponse.BodyHandlers.ofString());
+        assertThat(badLenResp.statusCode()).isEqualTo(400);
+    }
+
+    @Test
+    @DisplayName("CompilerHttpService supports ExecutionIsolationMode.PROCESS via config")
+    void shouldExecuteInsideIsolatedSubprocessWhenConfigured() throws Exception {
+        io.github.ervivekumrao.jitforge.service.config.CompilerServiceConfig procConfig =
+                io.github.ervivekumrao.jitforge.service.config.CompilerServiceConfig.builder()
+                        .port(0)
+                        .executionIsolation(io.github.ervivekumrao.jitforge.security.ExecutionIsolationMode.PROCESS)
+                        .subprocessMaxHeapMb(64)
+                        .executionTimeoutSeconds(10)
+                        .build();
+        CompilerHttpService procService = CompilerHttpService.fromConfig(procConfig);
+        procService.start();
+        try {
+            int procPort = procService.getPort();
+            String source = """
+                    package com.test.proc;
+                    public class SubprocessMath {
+                        public static int multiply(int a, int b) {
+                            return a * b;
+                        }
+                    }
+                    """;
+            HttpRequest compileReq = HttpRequest.newBuilder()
+                    .uri(URI.create("http://localhost:" + procPort + "/api/compile"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"sourceCode\":" + quoteJson(source) + "}"))
+                    .build();
+            assertThat(client.send(compileReq, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+
+            HttpRequest execReq = HttpRequest.newBuilder()
+                    .uri(URI.create("http://localhost:" + procPort + "/api/execute"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(
+                            "{\"className\":\"com.test.proc.SubprocessMath\",\"methodName\":\"multiply\",\"args\":[\"7\",\"6\"],\"paramTypes\":[\"int\",\"int\"]}"))
+                    .build();
+            HttpResponse<String> execResp = client.send(execReq, HttpResponse.BodyHandlers.ofString());
+            assertThat(execResp.statusCode()).isEqualTo(200);
+            assertThat(execResp.body()).contains("\"result\":\"42\"");
+        } finally {
+            procService.stop();
+        }
+    }
+
     private static String quoteJson(String s) {
         return "\"" + HttpJsonResponder.escapeJson(s) + "\"";
     }

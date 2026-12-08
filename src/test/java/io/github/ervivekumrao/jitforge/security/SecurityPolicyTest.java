@@ -230,4 +230,47 @@ class SecurityPolicyTest {
                     assertThat(sve.getViolationRule()).isEqualTo("RESTRICTED_API");
                 });
     }
+
+    @Test
+    @DisplayName("BytecodeSecurityValidator should reject dangerous ConstPool references compiled under permissive source check")
+    void testBytecodeValidatorRejectsObfuscatedGadgets() {
+        // Compile a class containing reflective Class.getMethod using a permissive compiler to obtain raw bytecode
+        InMemoryCompiler permissiveCompiler = new InMemoryCompiler(SecurityPolicy.permissive(), null, null);
+        String sneakyReflectCode = """
+                package io.github.ervivekumrao.jitforge.generated;
+                public class SneakyReflect {
+                    public Object run() throws Exception {
+                        var m = String.class.getMethod("length");
+                        return m.invoke("hello");
+                    }
+                }
+                """;
+        var result = permissiveCompiler.compile("io.github.ervivekumrao.jitforge.generated.SneakyReflect", sneakyReflectCode, Object.class);
+        byte[] sneakyBytes = permissiveCompiler.getCompiledBytecode(result.getCompiledClass().getName());
+        assertThat(sneakyBytes).isNotNull();
+
+        BytecodeSecurityValidator strictBytecodeValidator = new BytecodeSecurityValidator(SecurityPolicy.strict());
+        assertThatThrownBy(() -> strictBytecodeValidator.validate("io.github.ervivekumrao.jitforge.generated.SneakyReflect", sneakyBytes))
+                .isInstanceOf(SecurityViolationException.class)
+                .satisfies(e -> assertThat(((SecurityViolationException) e).getViolationRule())
+                        .startsWith("BYTECODE_"));
+    }
+
+    @Test
+    @DisplayName("BytecodeSecurityValidator should allow safe classes using String concatenation and lambdas")
+    void testBytecodeValidatorAllowsSafeJavaFeatures() {
+        InMemoryCompiler strictCompiler = new InMemoryCompiler(SecurityPolicy.strict(), null, null);
+        String safeLambdaCode = """
+                package io.github.ervivekumrao.jitforge.generated;
+                import java.util.List;
+                import java.util.stream.Collectors;
+                public class SafeLambdaUser {
+                    public String joinNames(List<String> names) {
+                        return names.stream().map(s -> "Hi " + s).collect(Collectors.joining(", "));
+                    }
+                }
+                """;
+        var result = strictCompiler.compile("io.github.ervivekumrao.jitforge.generated.SafeLambdaUser", safeLambdaCode, Object.class);
+        assertThat(result.isSuccess()).isTrue();
+    }
 }

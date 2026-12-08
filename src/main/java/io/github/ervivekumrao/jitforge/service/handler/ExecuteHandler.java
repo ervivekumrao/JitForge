@@ -22,7 +22,9 @@ import com.sun.net.httpserver.HttpHandler;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import io.github.ervivekumrao.jitforge.api.DynamicCompiler;
+import io.github.ervivekumrao.jitforge.security.ExecutionIsolationMode;
 import io.github.ervivekumrao.jitforge.security.SandboxedExecutor;
+import io.github.ervivekumrao.jitforge.security.SubprocessExecutor;
 import io.github.ervivekumrao.jitforge.service.util.HttpJsonResponder;
 import io.github.ervivekumrao.jitforge.store.BytecodeRegistry;
 
@@ -32,14 +34,17 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.time.Duration;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
 /**
  * REST endpoint handler for dynamically resolving and executing methods
- * on compiled classes stored across the tiered storage hierarchy within a sandboxed timeout.
+ * on compiled classes stored across the tiered storage hierarchy within a sandboxed
+ * thread or isolated child JVM subprocess.
  *
  * @author Vivek Umrao
  */
@@ -50,15 +55,27 @@ public class ExecuteHandler implements HttpHandler {
     private final DynamicCompiler compiler;
     private final BytecodeRegistry registry;
     private final SandboxedExecutor sandboxedExecutor;
+    private final ExecutionIsolationMode isolationMode;
+    private final SubprocessExecutor subprocessExecutor;
 
     public ExecuteHandler(DynamicCompiler compiler, BytecodeRegistry registry) {
-        this(compiler, registry, new SandboxedExecutor(Duration.ofSeconds(10)));
+        this(compiler, registry, new SandboxedExecutor(Duration.ofSeconds(10)), ExecutionIsolationMode.THREAD, null);
     }
 
     public ExecuteHandler(DynamicCompiler compiler, BytecodeRegistry registry, SandboxedExecutor sandboxedExecutor) {
+        this(compiler, registry, sandboxedExecutor, ExecutionIsolationMode.THREAD, null);
+    }
+
+    public ExecuteHandler(DynamicCompiler compiler,
+                          BytecodeRegistry registry,
+                          SandboxedExecutor sandboxedExecutor,
+                          ExecutionIsolationMode isolationMode,
+                          SubprocessExecutor subprocessExecutor) {
         this.compiler = compiler;
         this.registry = registry;
         this.sandboxedExecutor = sandboxedExecutor != null ? sandboxedExecutor : new SandboxedExecutor(Duration.ofSeconds(10));
+        this.isolationMode = isolationMode != null ? isolationMode : ExecutionIsolationMode.THREAD;
+        this.subprocessExecutor = subprocessExecutor != null ? subprocessExecutor : new SubprocessExecutor();
     }
 
     @Override
@@ -80,6 +97,10 @@ public class ExecuteHandler implements HttpHandler {
         if (argsList.isEmpty()) {
             argsList = HttpJsonResponder.extractJsonStringArrayField(body, "arguments");
         }
+        List<String> paramTypesList = HttpJsonResponder.extractJsonStringArrayField(body, "paramTypes");
+        if (paramTypesList.isEmpty()) {
+            paramTypesList = HttpJsonResponder.extractJsonStringArrayField(body, "parameterTypes");
+        }
 
         if (className == null || className.isBlank()) {
             HttpJsonResponder.sendError(exchange, 400, "Missing 'className' field");
@@ -87,6 +108,11 @@ public class ExecuteHandler implements HttpHandler {
         }
         if (methodName == null || methodName.isBlank()) {
             HttpJsonResponder.sendError(exchange, 400, "Missing 'methodName' field");
+            return;
+        }
+        if (!paramTypesList.isEmpty() && paramTypesList.size() != argsList.size()) {
+            HttpJsonResponder.sendError(exchange, 400, "'paramTypes' length (" + paramTypesList.size()
+                    + ") must match 'args' length (" + argsList.size() + ")");
             return;
         }
 
@@ -97,9 +123,11 @@ public class ExecuteHandler implements HttpHandler {
             return;
         }
 
-        boolean isRegistered = (compiler.getCompiledBytecode(className) != null)
-                || (registry != null && registry.findBytecode(className).isPresent());
-        if (!isRegistered) {
+        byte[] directBytecode = compiler.getCompiledBytecode(className);
+        if (directBytecode == null && registry != null) {
+            directBytecode = registry.findBytecode(className).orElse(null);
+        }
+        if (directBytecode == null) {
             HttpJsonResponder.sendError(exchange, 403, "Forbidden: Execution target class must be a registered dynamically compiled class: " + className);
             return;
         }
@@ -119,50 +147,67 @@ public class ExecuteHandler implements HttpHandler {
                 }
             }
 
-            ResolvedMethod resolved = resolveBestOverload(clazz, methodName, argsList);
+            ResolvedMethod resolved = resolveBestOverload(clazz, methodName, argsList, paramTypesList);
             if (resolved == null) {
                 HttpJsonResponder.sendError(exchange, 404, String.format(
-                        "Method '%s' with %d arguments not found on class '%s'",
-                        methodName, argsList.size(), className
+                        "Method '%s' with %d arguments%s not found on class '%s'",
+                        methodName,
+                        argsList.size(),
+                        paramTypesList.isEmpty() ? "" : " and paramTypes " + paramTypesList,
+                        className
                 ));
                 return;
             }
             Method targetMethod = resolved.method();
             Object[] invocationArgs = resolved.args();
 
-            Object targetInstance = null;
-            if (!Modifier.isStatic(targetMethod.getModifiers())) {
-                try {
-                    var ctor = clazz.getDeclaredConstructor();
-                    ctor.setAccessible(true);
-                    targetInstance = ctor.newInstance();
-                } catch (NoSuchMethodException e) {
-                    var constructors = clazz.getDeclaredConstructors();
-                    if (constructors.length > 0) {
-                        constructors[0].setAccessible(true);
-                        Object[] defaultParams = new Object[constructors[0].getParameterCount()];
-                        targetInstance = constructors[0].newInstance(defaultParams);
-                    } else {
-                        throw new IllegalStateException("No constructor found on " + className);
+            long execStart = System.currentTimeMillis();
+            String resultStr;
+
+            if (isolationMode == ExecutionIsolationMode.PROCESS) {
+                Map<String, byte[]> allBytecodes = new HashMap<>(compiler.getCompiledBytecodes());
+                allBytecodes.putIfAbsent(className, directBytecode);
+                resultStr = subprocessExecutor.execute(
+                        className,
+                        methodName,
+                        targetMethod.getParameterTypes(),
+                        argsList,
+                        allBytecodes,
+                        compiler.getCompilationPaths()
+                );
+            } else {
+                Object targetInstance = null;
+                if (!Modifier.isStatic(targetMethod.getModifiers())) {
+                    try {
+                        var ctor = clazz.getDeclaredConstructor();
+                        ctor.setAccessible(true);
+                        targetInstance = ctor.newInstance();
+                    } catch (NoSuchMethodException e) {
+                        var constructors = clazz.getDeclaredConstructors();
+                        if (constructors.length > 0) {
+                            constructors[0].setAccessible(true);
+                            Object[] defaultParams = new Object[constructors[0].getParameterCount()];
+                            targetInstance = constructors[0].newInstance(defaultParams);
+                        } else {
+                            throw new IllegalStateException("No constructor found on " + className);
+                        }
                     }
                 }
+
+                final Object instance = targetInstance;
+                final Method method = targetMethod;
+                final Object[] methodArgs = invocationArgs;
+
+                // Execute safely inside SandboxedExecutor with timeout protection
+                Object output = sandboxedExecutor.execute(() -> {
+                    method.setAccessible(true);
+                    return method.invoke(instance, methodArgs);
+                });
+                resultStr = output != null ? String.valueOf(output) : "null";
             }
-
-            final Object instance = targetInstance;
-            final Method method = targetMethod;
-            final Object[] methodArgs = invocationArgs;
-
-            long execStart = System.currentTimeMillis();
-
-            // Execute safely inside SandboxedExecutor with timeout protection
-            Object output = sandboxedExecutor.execute(() -> {
-                method.setAccessible(true);
-                return method.invoke(instance, methodArgs);
-            });
 
             long execDuration = System.currentTimeMillis() - execStart;
             io.github.ervivekumrao.jitforge.service.metrics.JitForgeMetrics.getInstance().recordExecution(true, execDuration * 1_000_000);
-            String resultStr = output != null ? String.valueOf(output) : "null";
 
             String json = String.format(
                     "{\"success\":true,\"className\":\"%s\",\"methodName\":\"%s\",\"result\":\"%s\",\"executionTimeMs\":%d}",
@@ -187,11 +232,15 @@ public class ExecuteHandler implements HttpHandler {
 
     private record ResolvedMethod(Method method, Object[] args, int score) {}
 
-    private static ResolvedMethod resolveBestOverload(Class<?> clazz, String methodName, List<String> argsList) {
+    private static ResolvedMethod resolveBestOverload(Class<?> clazz,
+                                                      String methodName,
+                                                      List<String> argsList,
+                                                      List<String> paramTypesList) {
         Set<Method> candidates = new LinkedHashSet<>();
         Collections.addAll(candidates, clazz.getMethods());
         Collections.addAll(candidates, clazz.getDeclaredMethods());
 
+        boolean explicitTypes = paramTypesList != null && !paramTypesList.isEmpty();
         ResolvedMethod best = null;
         for (Method m : candidates) {
             if (!m.getName().equals(methodName)) {
@@ -199,6 +248,9 @@ public class ExecuteHandler implements HttpHandler {
             }
             Class<?>[] paramTypes = m.getParameterTypes();
             if (paramTypes.length != argsList.size()) {
+                continue;
+            }
+            if (explicitTypes && !matchesExplicitParameterTypes(paramTypes, paramTypesList)) {
                 continue;
             }
             try {
@@ -214,6 +266,26 @@ public class ExecuteHandler implements HttpHandler {
         return best;
     }
 
+    private static boolean matchesExplicitParameterTypes(Class<?>[] actual, List<String> requested) {
+        if (actual.length != requested.size()) {
+            return false;
+        }
+        for (int i = 0; i < actual.length; i++) {
+            String req = requested.get(i);
+            if (req == null || req.isBlank()) {
+                return false;
+            }
+            String trimmed = req.trim();
+            Class<?> pt = actual[i];
+            if (!trimmed.equals(pt.getName())
+                    && !trimmed.equals(pt.getCanonicalName())
+                    && !trimmed.equals(pt.getSimpleName())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private static int scoreCandidate(Method method, Class<?>[] paramTypes) {
         int score = Modifier.isPublic(method.getModifiers()) ? 1 : 0;
         for (Class<?> pt : paramTypes) {
@@ -227,6 +299,8 @@ public class ExecuteHandler implements HttpHandler {
             } else if (pt == float.class || pt == Float.class
                     || pt == double.class || pt == Double.class) {
                 score += 10;
+            } else if (pt == char.class || pt == Character.class) {
+                score += 9;
             } else if (pt == String.class) {
                 score += 5;
             } else {
@@ -260,6 +334,11 @@ public class ExecuteHandler implements HttpHandler {
                 args[i] = Short.parseShort(raw);
             } else if (pt == byte.class || pt == Byte.class) {
                 args[i] = Byte.parseByte(raw);
+            } else if (pt == char.class || pt == Character.class) {
+                if (raw == null || raw.length() != 1) {
+                    throw new IllegalArgumentException("Invalid char argument: " + raw);
+                }
+                args[i] = raw.charAt(0);
             } else {
                 args[i] = raw;
             }

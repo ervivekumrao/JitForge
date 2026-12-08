@@ -28,6 +28,6 @@ export declare class JitForgeClient {
   isReady(): Promise<boolean>;
   getMetrics(): Promise<string>;
   compile(sourceCode: string, compiler?: string): Promise<CompileResult>;
-  execute(className: string, methodName: string, args?: (string | number | boolean)[]): Promise<string>;
+  execute(className: string, methodName: string, args?: (string | number | boolean)[], paramTypes?: string[]): Promise<string>;
   getBytecode(className: string): Promise<ArrayBuffer>;
 }

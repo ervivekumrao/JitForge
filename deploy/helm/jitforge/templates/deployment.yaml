@@ -41,6 +41,10 @@ spec:
               value: "true"
             - name: SECURITY_SANDBOX_ENABLED
               value: {{ .Values.config.sandboxEnabled | quote }}
+            - name: EXECUTION_ISOLATION
+              value: {{ .Values.config.executionIsolation | default "THREAD" | quote }}
+            - name: SUBPROCESS_MAX_HEAP_MB
+              value: {{ .Values.config.subprocessMaxHeapMb | default 128 | quote }}
             - name: STORAGE_DIR
               value: {{ .Values.storage.filesystem.storageDir | quote }}
             - name: TIER_RESOLUTION_ORDER

@@ -56,7 +56,9 @@ metadata:
   labels:
     app.kubernetes.io/name: jitforge
 spec:
-  replicas: 2
+  # Keep replicas=1 when using a ReadWriteOnce PVC without external Redis/PostgreSQL.
+  # For multi-replica HA, switch PVC to ReadWriteMany or use emptyDir + external Redis/DB.
+  replicas: 1
   selector:
     matchLabels:
       app.kubernetes.io/name: jitforge
@@ -86,12 +88,21 @@ spec:
               value: "/var/data/compiler/classes"
             - name: JITFORGE_CONFIG
               value: "/etc/jitforge/jitforge.yaml"
+            - name: EXECUTION_ISOLATION
+              value: "THREAD"
           volumeMounts:
             - name: storage-data
               mountPath: /var/data/compiler/classes
             - name: config-volume
               mountPath: /etc/jitforge
               readOnly: true
+          startupProbe:
+            httpGet:
+              path: /api/live
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            failureThreshold: 12
           livenessProbe:
             httpGet:
               path: /api/live

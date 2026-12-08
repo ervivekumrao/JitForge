@@ -101,12 +101,21 @@ export class JitForgeClient {
     return res.json() as Promise<CompileResult>;
   }
 
-  async execute(className: string, methodName: string, args: (string | number | boolean)[] = []): Promise<string> {
+  async execute(
+    className: string,
+    methodName: string,
+    args: (string | number | boolean)[] = [],
+    paramTypes?: string[]
+  ): Promise<string> {
     const strArgs = args.map((a) => String(a));
+    const payload: Record<string, unknown> = { className, methodName, args: strArgs };
+    if (paramTypes && paramTypes.length > 0) {
+      payload.paramTypes = paramTypes;
+    }
     const res = await fetch(`${this.endpoint}/api/execute`, {
       method: "POST",
       headers: this.headers(),
-      body: JSON.stringify({ className, methodName, args: strArgs }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(this.timeoutMs),
     });
     if (!res.ok) {

@@ -24,5 +24,7 @@ data:
       evictionBatchSize: {{ .Values.config.memoryEvictionBatchSize }}
     security:
       sandboxEnabled: {{ .Values.config.sandboxEnabled }}
+      executionIsolation: {{ .Values.config.executionIsolation | default "THREAD" | quote }}
+      subprocessMaxHeapMb: {{ .Values.config.subprocessMaxHeapMb | default 128 }}
     observability:
       metricsEnabled: {{ .Values.config.metricsEnabled }}

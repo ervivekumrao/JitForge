@@ -38,17 +38,22 @@ test("JitForgeClient executes mock HTTP requests with global fetch", async () =>
     assert.strictEqual(compileRes.success, true);
     assert.strictEqual(compileRes.className, "com.test.DynamicClass");
 
-    // 3. Mock execute
-    global.fetch = async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        success: true,
-        result: "Hello Node!",
-      }),
-    });
-    const execRes = await client.execute("com.test.DynamicClass", "greeting");
+    // 3. Mock execute (with optional paramTypes)
+    let capturedBody = null;
+    global.fetch = async (_url, init) => {
+      capturedBody = JSON.parse(init.body);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          success: true,
+          result: "Hello Node!",
+        }),
+      };
+    };
+    const execRes = await client.execute("com.test.DynamicClass", "greeting", ["world"], ["java.lang.String"]);
     assert.strictEqual(execRes, "Hello Node!");
+    assert.deepStrictEqual(capturedBody.paramTypes, ["java.lang.String"]);
   } finally {
     global.fetch = originalFetch;
   }

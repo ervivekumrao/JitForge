@@ -211,6 +211,12 @@ paths:
                   items:
                     type: string
                   example: ["10", "25"]
+                paramTypes:
+                  type: array
+                  description: Optional explicit parameter types used to disambiguate overloaded methods (e.g. ["int", "int"] or ["java.lang.String", "double"]).
+                  items:
+                    type: string
+                  example: ["int", "int"]
       responses:
         '200':
           description: Method executed successfully.

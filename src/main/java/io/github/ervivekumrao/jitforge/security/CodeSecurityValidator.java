@@ -45,6 +45,10 @@ public class CodeSecurityValidator implements SourceValidator {
         this.policy = policy != null ? policy : SecurityPolicy.strict();
     }
 
+    public SecurityPolicy getPolicy() {
+        return policy;
+    }
+
     public void validate(String sourceCode) {
         if (!policy.isEnforceSandbox()) {
             return;

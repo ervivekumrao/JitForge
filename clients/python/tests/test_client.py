@@ -91,8 +91,11 @@ class TestJitForgeClient(unittest.TestCase):
         mock_resp.__enter__.return_value = mock_resp
         mock_urlopen.return_value = mock_resp
 
-        res = self.client.execute("com.demo.Foo", "calculate", [10, 32])
+        res = self.client.execute("com.demo.Foo", "calculate", [10, 32], param_types=["int", "int"])
         self.assertEqual(res, 42)
+        sent_req = mock_urlopen.call_args.args[0]
+        sent_payload = json.loads(sent_req.data.decode("utf-8"))
+        self.assertEqual(sent_payload["paramTypes"], ["int", "int"])
 
     @patch("urllib.request.urlopen")
     def test_execute_error_raises_execution_error(self, mock_urlopen):

@@ -81,16 +81,25 @@ config:
   memoryEvictionBatchSize: 50
   compilationCacheCapacity: 1000
   sandboxEnabled: true
+  executionIsolation: "THREAD" # THREAD (fast pool) or PROCESS (isolated child JVM per call)
+  subprocessMaxHeapMb: 128
   metricsEnabled: true
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+  # maxUnavailable: 1
 
 storage:
   filesystem:
     enabled: true
     storageDir: "/var/data/compiler/classes"
+    # Note: Disabled by default when replicaCount > 1 to avoid ReadWriteOnce Multi-Attach deadlocks.
+    # For multi-replica persistence, configure storageClass with ReadWriteMany (RWX) or rely on Redis/Database tiers.
     persistence:
-      enabled: true
+      enabled: false
       storageClass: ""
-      accessMode: ReadWriteOnce
+      accessMode: ReadWriteMany
       size: 10Gi
   redis:
     enabled: false
