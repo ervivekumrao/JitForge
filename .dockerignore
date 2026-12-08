@@ -1,0 +1,22 @@
+# Version control & IDE
+.git/
+.github/
+.idea/
+.vscode/
+*.iml
+
+# Build outputs & caches
+.gradle/
+build/
+out/
+local.properties
+
+# Docs, branding & client SDKs (not needed inside Java runtime image)
+assets/
+docs/
+clients/
+architecture-assessment/
+README.md
+*.log
+*.env
+*.env.*

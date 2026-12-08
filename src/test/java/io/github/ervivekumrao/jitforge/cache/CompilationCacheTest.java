@@ -19,9 +19,8 @@ package io.github.ervivekumrao.jitforge.cache;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import io.github.ervivekumrao.jitforge.api.CompilationCache;
 import io.github.ervivekumrao.jitforge.api.CompilationResult;
-import io.github.ervivekumrao.jitforge.cache.CompilationCache;
-import io.github.ervivekumrao.jitforge.cache.LruCompilationCache;
 import io.github.ervivekumrao.jitforge.std.Message;
 
 import java.util.Collections;

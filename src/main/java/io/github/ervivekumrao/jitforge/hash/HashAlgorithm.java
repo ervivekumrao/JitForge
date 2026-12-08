@@ -26,7 +26,7 @@ package io.github.ervivekumrao.jitforge.hash;
 public enum HashAlgorithm {
 
     /**
-     * SHA-256 (256-bit secure hash). Default standard for bytecode & cache keys.
+     * SHA-256 (256-bit secure hash). Default standard for bytecode &amp; cache keys.
      */
     SHA_256("SHA-256", 64),
 

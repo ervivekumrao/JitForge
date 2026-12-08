@@ -97,6 +97,14 @@ spec:
             - name: EXTRA_CLASSPATH_DIR
               value: {{ .Values.extraClasspath.mountPath | quote }}
             {{- end }}
+          startupProbe:
+            httpGet:
+              path: /api/live
+              port: http
+            initialDelaySeconds: 2
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 12
           livenessProbe:
             httpGet:
               path: /api/live

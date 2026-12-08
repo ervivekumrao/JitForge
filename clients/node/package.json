@@ -4,8 +4,13 @@
   "description": "TypeScript / JavaScript client SDK for JitForge runtime compilation and execution engine",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
   "scripts": {
-    "build": "tsc"
+    "build": "tsc",
+    "test": "node --test tests/client.test.js"
   },
   "keywords": [
     "jitforge",

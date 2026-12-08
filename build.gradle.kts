@@ -144,7 +144,20 @@ tasks.jacocoTestReport {
     }
 }
 
+tasks.jacocoTestCoverageVerification {
+    dependsOn(tasks.jacocoTestReport)
+    violationRules {
+        rule {
+            limit {
+                counter = "INSTRUCTION"
+                value = "COVEREDRATIO"
+                minimum = "0.65".toBigDecimal()
+            }
+        }
+    }
+}
+
 tasks.named("check") {
-    dependsOn(verifyCentralizedHashing)
+    dependsOn(verifyCentralizedHashing, tasks.javadoc, tasks.jacocoTestCoverageVerification)
 }
 

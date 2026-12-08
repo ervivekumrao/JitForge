@@ -30,7 +30,7 @@ import java.nio.file.Paths;
 import java.util.*;
 
 /**
- * Enterprise 12-Factor App & Cloud-Native configuration model for CompilerHttpService.
+ * Enterprise 12-Factor App &amp; Cloud-Native configuration model for CompilerHttpService.
  * Reads configurations dynamically across hierarchical sources:
  * CLI arguments &gt; System properties &gt; Environment variables &gt; Secret Files &gt; Config file (YAML/Properties) &gt; Defaults.
  *

@@ -66,23 +66,30 @@ public class CompilerHttpService {
     private final CompilerServiceConfig config;
 
     private final SandboxedExecutor sandboxedExecutor;
+    private final boolean ownsSandboxedExecutor;
     private HttpServer server;
     private ExecutorService executor;
 
     public CompilerHttpService(int port, DynamicCompiler compiler, BytecodeRegistry registry) {
-        this(port, compiler, registry, new SandboxedExecutor());
+        this(CompilerServiceConfig.builder().port(port).build(), compiler, registry, new SandboxedExecutor(), true);
     }
 
     public CompilerHttpService(int port, DynamicCompiler compiler, BytecodeRegistry registry, SandboxedExecutor sandboxedExecutor) {
-        this(CompilerServiceConfig.builder().port(port).build(), compiler, registry, sandboxedExecutor);
+        this(CompilerServiceConfig.builder().port(port).build(), compiler, registry, sandboxedExecutor, false);
     }
 
     public CompilerHttpService(CompilerServiceConfig config, DynamicCompiler compiler, BytecodeRegistry registry, SandboxedExecutor sandboxedExecutor) {
+        this(config, compiler, registry, sandboxedExecutor, false);
+    }
+
+    private CompilerHttpService(CompilerServiceConfig config, DynamicCompiler compiler, BytecodeRegistry registry,
+                                SandboxedExecutor sandboxedExecutor, boolean ownsSandboxedExecutor) {
         this.config = Objects.requireNonNull(config, "config must not be null");
         this.port = config.port();
         this.compiler = Objects.requireNonNull(compiler, "compiler must not be null");
         this.registry = Objects.requireNonNull(registry, "registry must not be null");
         this.sandboxedExecutor = sandboxedExecutor != null ? sandboxedExecutor : new SandboxedExecutor();
+        this.ownsSandboxedExecutor = ownsSandboxedExecutor || sandboxedExecutor == null;
         this.startTimeMs = System.currentTimeMillis();
     }
 
@@ -180,7 +187,7 @@ public class CompilerHttpService {
         DynamicCompiler dynamicCompiler = compilerBuilder.build();
         SandboxedExecutor sandboxedExecutor = new SandboxedExecutor(java.time.Duration.ofSeconds(config.executionTimeoutSeconds()));
 
-        return new CompilerHttpService(config, dynamicCompiler, dynamicCompiler.getTieredRegistry(), sandboxedExecutor);
+        return new CompilerHttpService(config, dynamicCompiler, dynamicCompiler.getTieredRegistry(), sandboxedExecutor, true);
     }
 
     private final java.util.concurrent.locks.ReentrantLock lifecycleLock = new java.util.concurrent.locks.ReentrantLock();
@@ -254,6 +261,9 @@ public class CompilerHttpService {
             if (executor != null) {
                 executor.shutdown();
                 executor = null;
+            }
+            if (ownsSandboxedExecutor && sandboxedExecutor != null) {
+                sandboxedExecutor.shutdown();
             }
             if (registry != null && registry.getRedisStore() instanceof AutoCloseable closeable) {
                 try {

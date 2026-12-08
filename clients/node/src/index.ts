@@ -37,7 +37,7 @@ export class JitForgeClient {
     this.timeoutMs = options.timeoutMs || 10000;
   }
 
-  private headers(contentType = "application/json"): HeadersInit {
+  headers(contentType = "application/json"): Record<string, string> {
     const headers: Record<string, string> = {
       Accept: "application/json",
       "Content-Type": contentType,

@@ -13,15 +13,8 @@ COPY gradle/ ./gradle/
 # Copy application source code
 COPY src/ ./src/
 
-# Use prebuilt distribution if available (sub-second inner-loop build), or build hermetically
-COPY build/install/jitforge* /workspace/prebuilt/
-RUN if [ -d "/workspace/prebuilt/bin" ]; then \
-        cp -r /workspace/prebuilt /workspace/dist; \
-    elif [ -d "/workspace/prebuilt/jitforge/bin" ]; then \
-        cp -r /workspace/prebuilt/jitforge /workspace/dist; \
-    else \
-        ./gradlew installDist --no-daemon && cp -r build/install/jitforge /workspace/dist; \
-    fi
+# Build distribution hermetically inside container (normalize CRLF if built from Windows)
+RUN sed -i 's/\r$//' gradlew && chmod +x gradlew && ./gradlew installDist --no-daemon && cp -r build/install/jitforge /workspace/dist
 
 # ==============================================================================
 # Stage 2: Production Hardened Runtime Image

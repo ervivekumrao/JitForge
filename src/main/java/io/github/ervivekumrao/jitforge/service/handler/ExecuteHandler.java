@@ -24,15 +24,18 @@ import org.slf4j.LoggerFactory;
 import io.github.ervivekumrao.jitforge.api.DynamicCompiler;
 import io.github.ervivekumrao.jitforge.security.SandboxedExecutor;
 import io.github.ervivekumrao.jitforge.service.util.HttpJsonResponder;
-import io.github.ervivekumrao.jitforge.store.TieredBytecodeRegistry;
+import io.github.ervivekumrao.jitforge.store.BytecodeRegistry;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.time.Duration;
+import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * REST endpoint handler for dynamically resolving and executing methods
@@ -40,9 +43,6 @@ import java.util.Optional;
  *
  * @author Vivek Umrao
  */
-import io.github.ervivekumrao.jitforge.store.BytecodeRegistry;
-import io.github.ervivekumrao.jitforge.store.TieredBytecodeRegistry;
-
 public class ExecuteHandler implements HttpHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ExecuteHandler.class);
@@ -119,48 +119,16 @@ public class ExecuteHandler implements HttpHandler {
                 }
             }
 
-            Method targetMethod = null;
-            Object[] invocationArgs = null;
-
-            for (Method m : clazz.getMethods()) {
-                if (m.getName().equals(methodName)) {
-                    Class<?>[] paramTypes = m.getParameterTypes();
-                    if (paramTypes.length == argsList.size()) {
-                        try {
-                            Object[] parsed = parseArgs(paramTypes, argsList);
-                            targetMethod = m;
-                            invocationArgs = parsed;
-                            break;
-                        } catch (Exception ignored) {
-                        }
-                    }
-                }
-            }
-
-            if (targetMethod == null) {
-                for (Method m : clazz.getDeclaredMethods()) {
-                    if (m.getName().equals(methodName)) {
-                        Class<?>[] paramTypes = m.getParameterTypes();
-                        if (paramTypes.length == argsList.size()) {
-                            try {
-                                Object[] parsed = parseArgs(paramTypes, argsList);
-                                targetMethod = m;
-                                invocationArgs = parsed;
-                                break;
-                            } catch (Exception ignored) {
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (targetMethod == null) {
+            ResolvedMethod resolved = resolveBestOverload(clazz, methodName, argsList);
+            if (resolved == null) {
                 HttpJsonResponder.sendError(exchange, 404, String.format(
                         "Method '%s' with %d arguments not found on class '%s'",
                         methodName, argsList.size(), className
                 ));
                 return;
             }
+            Method targetMethod = resolved.method();
+            Object[] invocationArgs = resolved.args();
 
             Object targetInstance = null;
             if (!Modifier.isStatic(targetMethod.getModifiers())) {
@@ -217,6 +185,57 @@ public class ExecuteHandler implements HttpHandler {
         }
     }
 
+    private record ResolvedMethod(Method method, Object[] args, int score) {}
+
+    private static ResolvedMethod resolveBestOverload(Class<?> clazz, String methodName, List<String> argsList) {
+        Set<Method> candidates = new LinkedHashSet<>();
+        Collections.addAll(candidates, clazz.getMethods());
+        Collections.addAll(candidates, clazz.getDeclaredMethods());
+
+        ResolvedMethod best = null;
+        for (Method m : candidates) {
+            if (!m.getName().equals(methodName)) {
+                continue;
+            }
+            Class<?>[] paramTypes = m.getParameterTypes();
+            if (paramTypes.length != argsList.size()) {
+                continue;
+            }
+            try {
+                Object[] parsed = parseArgs(paramTypes, argsList);
+                int score = scoreCandidate(m, paramTypes);
+                if (best == null || score > best.score()
+                        || (score == best.score() && m.toGenericString().compareTo(best.method().toGenericString()) < 0)) {
+                    best = new ResolvedMethod(m, parsed, score);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return best;
+    }
+
+    private static int scoreCandidate(Method method, Class<?>[] paramTypes) {
+        int score = Modifier.isPublic(method.getModifiers()) ? 1 : 0;
+        for (Class<?> pt : paramTypes) {
+            if (pt == boolean.class || pt == Boolean.class) {
+                score += 14;
+            } else if (pt == byte.class || pt == Byte.class
+                    || pt == short.class || pt == Short.class
+                    || pt == int.class || pt == Integer.class
+                    || pt == long.class || pt == Long.class) {
+                score += 12;
+            } else if (pt == float.class || pt == Float.class
+                    || pt == double.class || pt == Double.class) {
+                score += 10;
+            } else if (pt == String.class) {
+                score += 5;
+            } else {
+                score += 1;
+            }
+        }
+        return score;
+    }
+
     private static Object[] parseArgs(Class<?>[] paramTypes, List<String> strArgs) {
         Object[] args = new Object[paramTypes.length];
         for (int i = 0; i < paramTypes.length; i++) {
@@ -233,6 +252,9 @@ public class ExecuteHandler implements HttpHandler {
             } else if (pt == float.class || pt == Float.class) {
                 args[i] = Float.parseFloat(raw);
             } else if (pt == boolean.class || pt == Boolean.class) {
+                if (!"true".equalsIgnoreCase(raw) && !"false".equalsIgnoreCase(raw)) {
+                    throw new IllegalArgumentException("Invalid boolean argument: " + raw);
+                }
                 args[i] = Boolean.parseBoolean(raw);
             } else if (pt == short.class || pt == Short.class) {
                 args[i] = Short.parseShort(raw);

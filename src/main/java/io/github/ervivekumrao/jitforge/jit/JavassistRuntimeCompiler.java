@@ -26,7 +26,7 @@ import io.github.ervivekumrao.jitforge.engine.MemoryClassLoader;
 import java.util.Map;
 
 /**
- * Javassist Runtime Compiler & Bytecode Manipulator:
+ * Javassist Runtime Compiler &amp; Bytecode Manipulator:
  * Enables structural class manipulation and source-level bytecode injection at runtime.
  *
  * @author Vivek Umrao

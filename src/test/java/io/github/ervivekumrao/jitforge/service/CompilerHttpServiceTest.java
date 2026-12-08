@@ -531,4 +531,106 @@ public class MathWorker {
         assertThat(execResp.statusCode()).isEqualTo(403);
         assertThat(execResp.body()).contains("Forbidden");
     }
+
+    @Test
+    @DisplayName("POST /api/execute resolves overloaded methods deterministically by specificity")
+    void shouldResolveOverloadedMethodsDeterministically() throws Exception {
+        String source = """
+                package com.test.overload;
+
+                public class OverloadService {
+                    public String describe(String value) {
+                        return "str:" + value;
+                    }
+                    public String describe(int value) {
+                        return "int:" + (value * 2);
+                    }
+                    public String describe(boolean value) {
+                        return "bool:" + !value;
+                    }
+                }
+                """;
+        HttpRequest compileReq = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/compile"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"sourceCode\":" + quoteJson(source) + "}"))
+                .build();
+        assertThat(client.send(compileReq, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+
+        // Numeric string should resolve to int overload, not String
+        HttpRequest intReq = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/execute"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"className\":\"com.test.overload.OverloadService\",\"methodName\":\"describe\",\"args\":[\"21\"]}"))
+                .build();
+        HttpResponse<String> intResp = client.send(intReq, HttpResponse.BodyHandlers.ofString());
+        assertThat(intResp.statusCode()).isEqualTo(200);
+        assertThat(intResp.body()).contains("\"result\":\"int:42\"");
+
+        // Boolean string should resolve to boolean overload, not String
+        HttpRequest boolReq = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/execute"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"className\":\"com.test.overload.OverloadService\",\"methodName\":\"describe\",\"args\":[\"true\"]}"))
+                .build();
+        HttpResponse<String> boolResp = client.send(boolReq, HttpResponse.BodyHandlers.ofString());
+        assertThat(boolResp.statusCode()).isEqualTo(200);
+        assertThat(boolResp.body()).contains("\"result\":\"bool:false\"");
+
+        // Non-numeric/non-boolean string falls back cleanly to String overload
+        HttpRequest strReq = HttpRequest.newBuilder()
+                .uri(URI.create("http://localhost:" + port + "/api/execute"))
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString("{\"className\":\"com.test.overload.OverloadService\",\"methodName\":\"describe\",\"args\":[\"hello\"]}"))
+                .build();
+        HttpResponse<String> strResp = client.send(strReq, HttpResponse.BodyHandlers.ofString());
+        assertThat(strResp.statusCode()).isEqualTo(200);
+        assertThat(strResp.body()).contains("\"result\":\"str:hello\"");
+    }
+
+    @Test
+    @DisplayName("SecurityFilter enforces constant-time API key auth and multi-origin CORS allowlist")
+    void shouldEnforceConstantTimeAuthAndCorsAllowlist() throws Exception {
+        io.github.ervivekumrao.jitforge.service.config.CompilerServiceConfig securedConfig =
+                io.github.ervivekumrao.jitforge.service.config.CompilerServiceConfig.builder()
+                        .port(0)
+                        .authEnabled(true)
+                        .apiKeys(java.util.Set.of("secret-alpha", "secret-beta"))
+                        .corsAllowedOrigins("https://console.jitforge.dev, https://app.jitforge.dev")
+                        .build();
+        CompilerHttpService secured = CompilerHttpService.fromConfig(securedConfig);
+        secured.start();
+        try {
+            int securedPort = secured.getPort();
+
+            // Missing API key -> 401
+            HttpRequest unauthReq = HttpRequest.newBuilder()
+                    .uri(URI.create("http://localhost:" + securedPort + "/api/tiers"))
+                    .header("Origin", "https://app.jitforge.dev")
+                    .GET()
+                    .build();
+            HttpResponse<String> unauthResp = client.send(unauthReq, HttpResponse.BodyHandlers.ofString());
+            assertThat(unauthResp.statusCode()).isEqualTo(401);
+            assertThat(unauthResp.headers().firstValue("Access-Control-Allow-Origin"))
+                    .contains("https://app.jitforge.dev");
+            assertThat(unauthResp.headers().allValues("Vary")).contains("Origin");
+
+            // Disallowed Origin -> no Access-Control-Allow-Origin echoed
+            HttpRequest badOriginReq = HttpRequest.newBuilder()
+                    .uri(URI.create("http://localhost:" + securedPort + "/api/tiers"))
+                    .header("Authorization", "Bearer secret-beta")
+                    .header("Origin", "https://evil.example.com")
+                    .GET()
+                    .build();
+            HttpResponse<String> okResp = client.send(badOriginReq, HttpResponse.BodyHandlers.ofString());
+            assertThat(okResp.statusCode()).isEqualTo(200);
+            assertThat(okResp.headers().firstValue("Access-Control-Allow-Origin")).isEmpty();
+        } finally {
+            secured.stop();
+        }
+    }
+
+    private static String quoteJson(String s) {
+        return "\"" + HttpJsonResponder.escapeJson(s) + "\"";
+    }
 }

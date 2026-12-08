@@ -5,13 +5,18 @@ on:
     branches: [ master, main ]
   pull_request:
     branches: [ master, main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    name: Build & Test Suite (Java 21)
+  java-ci:
+    name: Build, Verify & Test (Java 21)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -28,10 +33,82 @@ jobs:
         run: chmod +x gradlew
 
       - name: Verify Centralized Hashing Architecture Compliance
-        run: ./gradlew verifyCentralizedHashing
+        run: ./gradlew verifyCentralizedHashing --no-daemon
 
-      - name: Compile and Run Unit & Integration Tests
-        run: ./gradlew test --info
+      - name: Run Full Check Suite (Compile, Tests, JaCoCo)
+        run: ./gradlew check --no-daemon --info
 
-      - name: Build Distribution Binaries
-        run: ./gradlew installDist distTar distZip
+      - name: Build Javadoc & Distribution Binaries
+        run: ./gradlew javadoc installDist distTar distZip --no-daemon
+
+      - name: Upload Test & Coverage Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-test-and-coverage-reports
+          path: |
+            build/reports/tests/test/
+            build/reports/jacoco/test/
+          retention-days: 14
+
+      - name: Upload Distribution Archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: jitforge-distributions
+          path: |
+            build/distributions/*.tar
+            build/distributions/*.zip
+          retention-days: 7
+
+  node-sdk-ci:
+    name: Node.js Client SDK Tests (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: [ '20', '22' ]
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Run Node.js Client Unit Tests
+        working-directory: clients/node
+        run: npm test
+
+  python-sdk-ci:
+    name: Python Client SDK Tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: [ '3.10', '3.12' ]
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Run Python Client Unit Tests
+        working-directory: clients/python
+        run: python -m unittest discover -s tests -v
+
+  helm-lint:
+    name: Validate Helm Chart
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+
+      - name: Lint and Render Helm Templates
+        run: |
+          helm lint deploy/helm/jitforge
+          helm template jitforge deploy/helm/jitforge > /dev/null

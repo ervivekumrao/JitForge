@@ -26,7 +26,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Benchmark runner comparing all modern runtime compilation & JIT frameworks.
+ * Benchmark runner comparing all modern runtime compilation &amp; JIT frameworks.
  *
  * @author Vivek Umrao
  */

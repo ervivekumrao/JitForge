@@ -19,15 +19,20 @@ package io.github.ervivekumrao.jitforge.service.handler;
 
 import com.sun.net.httpserver.Filter;
 import com.sun.net.httpserver.HttpExchange;
+import io.github.ervivekumrao.jitforge.hash.HashAlgorithm;
+import io.github.ervivekumrao.jitforge.hash.Hashing;
 import io.github.ervivekumrao.jitforge.service.util.HttpJsonResponder;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
- * Enterprise security filter providing API Key authentication and CORS header injection.
+ * Enterprise security filter providing constant-time API Key authentication and CORS header injection.
  * Unauthenticated requests to non-probe endpoints receive HTTP 401 Unauthorized.
  *
  * @author Vivek Umrao
@@ -35,19 +40,59 @@ import java.util.Set;
 public class SecurityFilter extends Filter {
 
     private final boolean authEnabled;
-    private final Set<String> apiKeys;
-    private final String corsAllowedOrigins;
+    private final List<byte[]> apiKeyDigests;
+    private final boolean allowAllOrigins;
+    private final Set<String> allowedOrigins;
 
     public SecurityFilter(boolean authEnabled, Set<String> apiKeys, String corsAllowedOrigins) {
         this.authEnabled = authEnabled;
-        this.apiKeys = apiKeys != null ? new HashSet<>(apiKeys) : Collections.emptySet();
-        this.corsAllowedOrigins = (corsAllowedOrigins != null && !corsAllowedOrigins.isBlank()) ? corsAllowedOrigins : "*";
+        if (apiKeys != null && !apiKeys.isEmpty()) {
+            List<byte[]> digests = new ArrayList<>(apiKeys.size());
+            for (String key : apiKeys) {
+                if (key != null && !key.isBlank()) {
+                    digests.add(Hashing.hash(HashAlgorithm.SHA_256, key.getBytes(StandardCharsets.UTF_8)));
+                }
+            }
+            this.apiKeyDigests = Collections.unmodifiableList(digests);
+        } else {
+            this.apiKeyDigests = Collections.emptyList();
+        }
+
+        String rawCors = (corsAllowedOrigins != null && !corsAllowedOrigins.isBlank())
+                ? corsAllowedOrigins.trim()
+                : "*";
+        if ("*".equals(rawCors)) {
+            this.allowAllOrigins = true;
+            this.allowedOrigins = Collections.emptySet();
+        } else {
+            Set<String> origins = new LinkedHashSet<>();
+            for (String part : rawCors.split(",")) {
+                String trimmed = part.trim();
+                if (!trimmed.isEmpty()) {
+                    origins.add(trimmed);
+                }
+            }
+            this.allowAllOrigins = origins.contains("*");
+            this.allowedOrigins = Collections.unmodifiableSet(origins);
+        }
     }
 
     @Override
     public void doFilter(HttpExchange exchange, Chain chain) throws IOException {
-        // 1. Inject CORS headers
-        exchange.getResponseHeaders().set("Access-Control-Allow-Origin", corsAllowedOrigins);
+        // 1. Inject CORS headers (supporting wildcard, single fixed origin, or comma-separated origin allowlist)
+        if (allowAllOrigins) {
+            exchange.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
+        } else {
+            String requestOrigin = exchange.getRequestHeaders().getFirst("Origin");
+            if (requestOrigin != null && !requestOrigin.isBlank()) {
+                if (allowedOrigins.contains(requestOrigin.trim())) {
+                    exchange.getResponseHeaders().set("Access-Control-Allow-Origin", requestOrigin.trim());
+                }
+            } else if (allowedOrigins.size() == 1) {
+                exchange.getResponseHeaders().set("Access-Control-Allow-Origin", allowedOrigins.iterator().next());
+            }
+            exchange.getResponseHeaders().add("Vary", "Origin");
+        }
         exchange.getResponseHeaders().set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
         exchange.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-API-Key, Accept, X-Jit-Engine");
 
@@ -57,7 +102,7 @@ public class SecurityFilter extends Filter {
             return;
         }
 
-        // 2. Validate API Key if authentication is enabled
+        // 2. Validate API Key if authentication is enabled using constant-time digest comparison
         if (authEnabled) {
             String path = exchange.getRequestURI().getPath();
             if (!isExemptPath(path)) {
@@ -69,14 +114,26 @@ public class SecurityFilter extends Filter {
                     }
                 }
 
-                if (apiKey == null || !apiKeys.contains(apiKey)) {
-                    HttpJsonResponder.sendError(exchange, 401, "{\"error\":\"Unauthorized: Invalid or missing API key\",\"status\":401}");
+                if (!isAuthorizedApiKey(apiKey)) {
+                    HttpJsonResponder.sendError(exchange, 401, "Unauthorized: Invalid or missing API key");
                     return;
                 }
             }
         }
 
         chain.doFilter(exchange);
+    }
+
+    private boolean isAuthorizedApiKey(String candidateKey) {
+        if (candidateKey == null || candidateKey.isBlank() || apiKeyDigests.isEmpty()) {
+            return false;
+        }
+        byte[] candidateDigest = Hashing.hash(HashAlgorithm.SHA_256, candidateKey.getBytes(StandardCharsets.UTF_8));
+        boolean matched = false;
+        for (byte[] validDigest : apiKeyDigests) {
+            matched |= Hashing.isEqual(candidateDigest, validDigest);
+        }
+        return matched;
     }
 
     private boolean isExemptPath(String path) {

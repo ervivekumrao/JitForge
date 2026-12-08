@@ -1,0 +1,93 @@
+version: 2
+updates:
+  # Java / Gradle dependencies (build.gradle.kts & gradle/libs.versions.toml)
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "UTC"
+    open-pull-requests-limit: 10
+    labels:
+      - "dependencies"
+      - "java"
+    commit-message:
+      prefix: "build(deps)"
+    groups:
+      test-dependencies:
+        patterns:
+          - "org.junit*"
+          - "org.assertj*"
+          - "org.mockito*"
+          - "org.awaitility*"
+        update-types:
+          - "minor"
+          - "patch"
+      logging-dependencies:
+        patterns:
+          - "org.slf4j*"
+          - "ch.qos.logback*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # GitHub Actions workflows (.github/workflows/*.yml)
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "UTC"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "ci"
+    commit-message:
+      prefix: "ci(deps)"
+
+  # Container base images & compose services (deploy/containers/Dockerfile, podman-compose.yml)
+  - package-ecosystem: "docker"
+    directory: "/deploy/containers"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "UTC"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "docker"
+    commit-message:
+      prefix: "build(docker)"
+
+  # Node.js / TypeScript Client SDK (clients/node/package.json)
+  - package-ecosystem: "npm"
+    directory: "/clients/node"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "UTC"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "node-sdk"
+    commit-message:
+      prefix: "build(node-sdk)"
+
+  # Python Client SDK (clients/python/setup.py)
+  - package-ecosystem: "pip"
+    directory: "/clients/python"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "UTC"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "python-sdk"
+    commit-message:
+      prefix: "build(python-sdk)"

@@ -29,7 +29,7 @@ import java.util.*;
 import java.util.concurrent.CompletableFuture;
 
 /**
- * Enterprise client SDK for invoking remote JitForge runtime compilation & execution microservices.
+ * Enterprise client SDK for invoking remote JitForge runtime compilation &amp; execution microservices.
  * Built with standard {@link java.net.http.HttpClient} with zero external dependencies.
  * Supports synchronous, asynchronous, API key authentication, and custom timeout policies.
  *
