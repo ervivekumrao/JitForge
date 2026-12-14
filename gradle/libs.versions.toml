@@ -11,8 +11,8 @@ slf4j = "2.0.13"
 logback = "1.6.5"
 junit = "5.10.3"
 assertj = "3.27.7"
-mockito = "5.12.0"
-awaitility = "4.2.1"
+mockito = "5.25.0"
+awaitility = "4.4.0"
 
 [libraries]
 bytebuddy-core = { module = "net.bytebuddy:byte-buddy", version.ref = "bytebuddy" }
