@@ -1,7 +1,7 @@
 [versions]
 bytebuddy = "1.18.17"
 janino = "3.1.12"
-javassist = "3.30.2-GA"
+javassist = "3.33.0-GA"
 groovy = "6.0.1"
 mvel = "2.6.0.Final"
 jedis = "8.1.0"
