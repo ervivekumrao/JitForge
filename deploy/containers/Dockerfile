@@ -2,7 +2,7 @@
 # ==============================================================================
 # Stage 1: Build Application Distribution (Hermetic Build Environment)
 # ==============================================================================
-FROM docker.io/library/eclipse-temurin:21-jdk-jammy AS builder
+FROM docker.io/library/eclipse-temurin:25-jdk-jammy AS builder
 
 WORKDIR /workspace
 
@@ -19,7 +19,7 @@ RUN sed -i 's/\r$//' gradlew && chmod +x gradlew && ./gradlew installDist --no-d
 # ==============================================================================
 # Stage 2: Production Hardened Runtime Image
 # ==============================================================================
-FROM docker.io/library/eclipse-temurin:21-jdk-jammy AS runtime
+FROM docker.io/library/eclipse-temurin:25-jdk-jammy AS runtime
 
 # OpenContainers image metadata labels
 LABEL org.opencontainers.image.title="JitForge" \
