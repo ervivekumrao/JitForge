@@ -43,7 +43,7 @@ jobs:
 
       - name: Upload Test & Coverage Reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: gradle-test-and-coverage-reports
           path: |
@@ -52,7 +52,7 @@ jobs:
           retention-days: 14
 
       - name: Upload Distribution Archives
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: jitforge-distributions
           path: |
